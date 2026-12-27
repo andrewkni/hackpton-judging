@@ -24,3 +24,14 @@ class BuildingResponse(NamedInput):
 
 class RoomResponse(BuildingResponse):
     building_id: UUID
+
+
+class TableLocation(BaseModel):
+    room_id: UUID
+    table_number: int
+
+
+class TableMove(BaseModel):
+    source_room: UUID
+    destination_room: UUID
+    tables: list[int]

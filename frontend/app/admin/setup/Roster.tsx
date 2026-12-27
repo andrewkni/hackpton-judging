@@ -1,0 +1,149 @@
+import { useState } from "react";
+import { api, type Room, type TableLocation, type Team } from "../../../lib/api";
+import DevpostImport from "./DevpostImport";
+
+type Props = {
+  base: string;
+  teams: Team[];
+  tables: TableLocation[];
+  rooms: Room[];
+  editable: boolean;
+  buildingName: (id: string) => string | undefined;
+  onRegister: () => void;
+  onSaved: (message: string) => void;
+};
+
+export default function Roster({base, teams, tables, rooms, editable, buildingName, onRegister, onSaved}: Props) {
+  const [assigning, setAssigning] = useState(false);
+  const [preview, setPreview] = useState<Record<string, number>>();
+  const [draft, setDraft] = useState<Record<string,string>>({});
+  const [search, setSearch] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const roomsById = new Map(rooms.map(r => [r.id, r]));
+  const locations = new Map(tables.map(t => [t.table_number, roomsById.get(t.room_id)]));
+  const assigned = teams.filter(t => t.table_number !== null).length;
+  const shortage = teams.length - tables.length;
+
+  // Validate every row before applying the search filter.
+  const counts = new Map<number, number>();
+  const edits: Record<string, {previous: number | null; number: number | null}> = {};
+  const rows = teams.map(team => {
+    const text = preview ? String(preview[team.id]) : draft[team.id] ?? String(team.table_number ?? "");
+    const number = text === "" ? null : /^\d+$/.test(text) ? Number(text) : NaN;
+    if (number !== null) counts.set(number, (counts.get(number) ?? 0) + 1);
+    if (!preview && number !== team.table_number) edits[team.id] = {previous: team.table_number, number};
+    const room = number === null ? undefined : locations.get(number);
+    return {team, text, number, room, building: room && buildingName(room.building_id)};
+  }).map(row => {
+    const issue = row.number === null ? "" : !Number.isInteger(row.number) ? "Use digits only" : !row.room ? "Not mapped" :
+      counts.get(row.number)! > 1 ? "Duplicate table" : "";
+    return {...row, issue};
+  });
+  const changes = Object.keys(edits).length;
+  const invalid = rows.filter(r => r.issue).length;
+  const visible = rows.filter(({team, room, building}) =>
+    [team.project_name, preview?.[team.id] ?? team.table_number, team.team_number, room?.name, building]
+      .join(" ").toLowerCase().includes(search.trim().toLowerCase()));
+  if (preview) visible.sort((a,b) => preview[a.team.id] - preview[b.team.id]);
+  const reason = assigned ? "Delete table assignments first" :
+    changes ? "Save or discard your edits first" : shortage > 0 ? "Map more tables first" : "";
+
+  async function submit(action: "save" | "clear" | "assign") {
+    if (action === "clear" && !window.confirm("Delete all " + assigned + " table assignments? Teams and the venue map will stay intact.")) return;
+    setBusy(true);
+    setError("");
+    try {
+      const endpoint = base + "/teams/table-assignments";
+      if (action === "save") await api(endpoint, edits);
+      if (action === "clear") await api(endpoint, undefined, "DELETE");
+      if (action === "assign") {
+        const overrides = Object.fromEntries(Object.entries(draft)
+          .filter(([, value]) => value !== "").map(([id, value]) => [id, Number(value)]));
+        const result = await api<Record<string, number>>(base + "/teams/assign-tables", { overrides, confirm: preview });
+        if (!preview) {
+          setPreview(result);
+          setSearch("");
+          return;
+        }
+      }
+      onSaved(action === "clear" ? "Table assignments deleted" : "Table assignments saved");
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <>
+    {editable && !assigning && <fieldset disabled={busy || changes > 0}>
+      <DevpostImport base={base} teams={teams} onSaved={count => onSaved("Imported " + count + " Devpost projects")}/>
+    </fieldset>}
+    {editable && !assigning && !!teams.length && <section style={{overflow:"visible"}} className="mb-6 flex flex-wrap items-center justify-between gap-3 p-5">
+      <div><h2>Table assignments</h2>
+        <p>{assigned} assigned · {teams.length - assigned} unassigned</p>
+        {shortage > 0 && <p className="text-amber-800">Map {shortage} more tables to place all projects.</p>}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <button className="text-red-700" disabled={busy || !assigned || changes > 0}
+          onClick={()=>submit("clear")}>Delete table assignments</button>
+        <span className="group relative" tabIndex={reason ? 0 : undefined} aria-label={reason || undefined}>
+          <button className="primary auto-assign" disabled={busy || !!reason} onClick={()=>{setAssigning(true);setSearch("");setError("");}}>
+            Assign table numbers
+          </button>
+          {reason && <span role="tooltip" className="pointer-events-none absolute right-0 bottom-full z-10 mb-1 hidden rounded-md bg-slate-900 px-3 py-2 text-xs text-white group-hover:block group-focus:block">{reason}</span>}
+        </span>
+      </div>
+    </section>}
+    <section>
+      <div className="flex flex-wrap items-center justify-between gap-3 p-5">
+        <div><h2>{preview ? "Review table assignments" : assigning ? "Table number overrides" : "Teams"} ({teams.length})</h2>
+          {editable && <p>{preview ? "Check the proposed placements before saving." : assigning ?
+            "Enter any fixed table numbers below. Leave Auto cells blank to fill remaining tables in Devpost URL order." :
+            "Edit table numbers directly. Clear a cell to unassign its team."}</p>}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {!!teams.length && <input type="search" aria-label="Search teams" placeholder="Search roster" value={search} onChange={e=>setSearch(e.target.value)}/>}
+          {editable && !assigning && <button disabled={busy || !!changes || assigned >= tables.length} onClick={onRegister}>+ Register team</button>}
+        </div>
+      </div>
+      {(assigning || !!changes) && <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-orange-50 px-5 py-3">
+        {invalid ? <div role="alert" className="text-red-800">Check {invalid} rows for duplicate or unmapped tables.
+          {search && <button onClick={()=>setSearch("")}>Show all</button>}</div> :
+          <strong>{assigning ? Object.values(draft).filter(Boolean).length + " overrides" : changes + " unsaved changes"}</strong>}
+        <div className="flex gap-2">
+          <button disabled={busy} onClick={()=>{setDraft({});setError("");setAssigning(false);setPreview(undefined);}}>{assigning ? "Cancel" : "Discard"}</button>
+          {preview && <button disabled={busy} onClick={()=>{setPreview(undefined);setSearch("");setError("");}}>Edit overrides</button>}
+          <button className="primary" disabled={busy || !!invalid} onClick={()=>submit(assigning ? "assign" : "save")}>{preview ? "Save assignments" : assigning ? "Preview assignments" : "Save changes"}</button>
+        </div>
+      </div>}
+      {error && <p role="alert" className="p-4 text-red-800">{error}</p>}
+      {visible.length ? <div className="max-h-[65vh] overflow-auto"><table className="w-full">
+        <thead className="sticky top-0 z-1"><tr>{["Table","Project","Building","Room"].map(h=><th key={h}>{h}</th>)}</tr></thead>
+        <tbody>{visible.map(({team:t, text, room, building, issue}) => <tr key={t.id} className={issue ? "bg-red-50" : edits[t.id] ? "bg-orange-50" : ""}>
+          <td>{editable && !preview ? <input className="table-cell-input" inputMode="numeric" placeholder={assigning ? "Auto" : "—"}
+            aria-label={(assigning ? "Override for " : "Table for ")+t.project_name} aria-invalid={!!issue} disabled={busy}
+            value={text} onFocus={e=>e.target.select()}
+            onChange={e=>{setDraft({...draft,[t.id]:e.target.value.trim()});setError("");}}
+            onKeyDown={e=>{
+              if (e.key === "Enter") {
+                e.preventDefault();
+                const row=e.currentTarget.closest("tr");
+                (e.shiftKey ? row?.previousElementSibling : row?.nextElementSibling)?.querySelector("input")?.focus();
+              }
+            }}/> : text || "Unassigned"}
+            {preview && draft[t.id] && <small className="ml-2 text-orange-800">Override</small>}
+            {issue && <p className="text-red-800">{issue}</p>}
+          </td>
+          <td className="font-semibold">{t.devpost_url ?
+            <a className="underline" href={t.devpost_url} target="_blank" rel="noreferrer">{t.project_name}</a> : t.project_name}
+            {t.main_track && <p>{t.main_track}</p>}
+            {!!t.sponsors.length && <details className="font-normal"><summary>{t.sponsors.length} sponsor entries</summary>
+              {t.sponsors.map(s => <p key={s}>{s}</p>)}</details>}
+          </td>
+          <td>{building ?? "—"}</td><td>{room?.name ?? "—"}</td>
+        </tr>)}</tbody>
+      </table></div> : <p className="px-5 pb-6">{search ? "No matching teams." : "No teams registered yet."}</p>}
+    </section>
+  </>;
+}

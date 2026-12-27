@@ -1,13 +1,14 @@
+from models.team import Team
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from database import get_session
-from models.venue import Building, Event, Room
-from schemas.venue import BuildingResponse, EventResponse, NamedInput, RoomResponse
+from models.venue import Building, Event, Room, VenueTable
+from schemas.venue import BuildingResponse, EventResponse, NamedInput, RoomResponse, TableLocation, TableMove
 
 router = APIRouter(prefix="/api/events", tags=["Event setup"])
 
@@ -75,3 +76,75 @@ def add_room(event_id: UUID, building_id: UUID, data: NamedInput, session: Sessi
         if room is None:
             raise HTTPException(409, "Room name already used in this building")
     return room
+
+
+@router.get("/{event_id}/tables", response_model=list[TableLocation])
+def list_tables(event_id: UUID, session: Session = Depends(get_session)):
+    require_event(session, event_id)
+    return session.scalars(select(VenueTable).where(
+        VenueTable.event_id == event_id
+    ).order_by(VenueTable.table_number)).all()
+
+
+@router.post("/{event_id}/rooms/{room_id}/tables")
+def set_tables(event_id: UUID, room_id: UUID, numbers: list[int], session: Session = Depends(get_session)):
+    requested = set(numbers)
+    if len(requested) != len(numbers) or any(n < 1 or n > 2147483647 for n in numbers):
+        raise HTTPException(422, "Use distinct positive table numbers.")
+    with session.begin():
+        require_event(session, event_id, editing=True)
+        room = session.get(Room, room_id)
+        if not room or room.event_id != event_id:
+            raise HTTPException(404, "Room not found in this event")
+        current = set()
+        for table in list_tables(event_id, session):
+            if table.room_id == room_id:
+                current.add(table.table_number)
+            elif table.table_number in requested:
+                raise HTTPException(409, f"Table {table.table_number} is mapped to another room.")
+        removed = current - requested
+        if removed:
+            occupied = session.scalar(select(Team.table_number).where(
+                Team.event_id == event_id, Team.table_number.in_(removed)))
+            if occupied:
+                raise HTTPException(409, f"Table {occupied} already has a team and cannot be removed.")
+            session.execute(delete(VenueTable).where(
+                VenueTable.event_id == event_id, VenueTable.table_number.in_(removed)))
+        session.add_all(VenueTable(event_id=event_id, room_id=room_id, table_number=n)
+                        for n in requested - current)
+    return {"count": len(requested)}
+
+
+@router.post("/{event_id}/tables/move")
+def move_tables(event_id: UUID, move: TableMove, session: Session = Depends(get_session)):
+    numbers = set(move.tables)
+    if not numbers or move.source_room == move.destination_room:
+        raise HTTPException(422, "Choose tables and a different room.")
+    with session.begin():
+        require_event(session, event_id, editing=True)
+        destination = session.get(Room, move.destination_room)
+        if not destination or destination.event_id != event_id:
+            raise HTTPException(404, "Destination room not found in this event")
+        moving = [t for t in list_tables(event_id, session)
+                  if t.room_id == move.source_room and t.table_number in numbers]
+        if len(moving) != len(numbers):
+            raise HTTPException(409, "Table locations have changed. Refresh the map and try again.")
+        for table in moving:
+            table.room_id = move.destination_room
+    return {"moved": len(moving)}
+
+
+@router.delete("/{event_id}/rooms/{room_id}")
+def delete_room(event_id: UUID, room_id: UUID, session: Session = Depends(get_session)):
+    with session.begin():
+        require_event(session, event_id, editing=True)
+        room = session.get(Room, room_id)
+        if not room or room.event_id != event_id:
+            raise HTTPException(404, "Room not found in this event")
+        occupied = session.scalar(select(Team.id).join(Team.location).where(
+            Team.event_id == event_id, VenueTable.room_id == room_id))
+        if occupied:
+            raise HTTPException(409, "Move all assigned tables out of this room before deleting it.")
+        session.execute(delete(VenueTable).where(VenueTable.room_id == room_id))
+        session.delete(room)
+    return {"deleted": room_id}

@@ -1,0 +1,29 @@
+@import "tailwindcss";
+
+body { background: #f6f7f9; color: #192333; font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+.wrap { width: min(1100px, 92%); margin: auto; }
+header { background: white; border-bottom: 1px solid #dee3e9; }
+section, dialog { background: white; border: 1px solid #dfe4ea; border-radius: 14px; box-shadow: 0 2px 4px #19233304; }
+section { overflow: hidden; }
+h1 { font-size: clamp(30px,4vw,38px); font-weight: 700; letter-spacing: -.045em; }
+h2 { font-size: 19px; font-weight: 650; letter-spacing: -.025em; }
+p, small { color: #59667a; font-size: 14px; }
+button, input, select, textarea { border: 1px solid #ced5df; border-radius: 8px; padding: 10px 14px; background: white; min-height: 44px; max-width: 100%; }
+button { cursor: pointer; font-size: 14px; font-weight: 600; }
+button:hover { border-color: #ec7021; }
+button:disabled { opacity: .5; cursor: default; }
+.primary { background:#ff863f; color:#251608; border-color:#f57a32; }
+.primary:hover { background:#ff985e; }
+:focus-visible { outline: 3px solid #bd500c; outline-offset: 2px; }
+label { display: grid; gap: 6px; font-weight: 600; font-size: 14px; }
+label :is(input,textarea,select) { width:100%; min-width:0; font-size:16px; font-weight:400; }
+dialog { color: inherit; width: min(450px,92%); margin: auto; padding:24px; }
+dialog::backdrop { background:#14213566; }
+th,td { text-align:left; padding:14px 22px; border-top:1px solid #e5e8ed; white-space:nowrap; }
+th { color:#59667a; background:#f8f9fb; font-size:13px; }
+td { font-size:14px; }
+button.trash { padding: 7px; min-height: 32px; border: 0; background: transparent; color: #64748b; }
+button.trash:hover, button.trash:focus-visible { background: #fef2f2; color: #b91c1c; }
+button.auto-assign:disabled { background: #e5e7eb; color: #596273; border-color: #d5dae0; opacity: 1; pointer-events: none; }
+input.table-cell-input { width: 6rem; min-height: 36px; padding: 6px 10px; font-variant-numeric: tabular-nums; }
+input.table-cell-input[aria-invalid="true"] { border-color: #c62c32; color: #991b1b; }

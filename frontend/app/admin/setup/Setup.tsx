@@ -1,0 +1,212 @@
+"use client";
+
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import Link from "next/link";
+import Roster from "./Roster";
+import MoveTables from "./MoveTables";
+import RoomTables from "./RoomTables";
+import { api, type JudgingEvent, type Named, type Room, type Team, type TableLocation } from "../../../lib/api";
+
+const actions = { event: "Create event", building: "Add building", room: "Add room", team: "Register team" };
+type Action = keyof typeof actions;
+
+export default function Setup({ roster }: { roster: boolean }) {
+  const [tables, setTables] = useState<TableLocation[]>([]);
+  const [events, setEvents] = useState<JudgingEvent[]>([]);
+  const [selected, setSelected] = useState("");
+  const [buildings, setBuildings] = useState<Named[]>([]);
+  const [rooms, setRooms] = useState<Room[]>([]);
+  const [teams, setTeams] = useState<Team[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  const [action, setAction] = useState<Action>("event");
+  const [building, setBuilding] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState("");
+  const dialog = useRef<HTMLDialogElement>(null);
+  const current = events.find(e => e.id === selected);
+  const editable = current?.status === "setup";
+  const base = "/" + selected;
+
+  async function load(id?: string) {
+    setLoading(true);
+    setError("");
+
+    try {
+      const list = await api<JudgingEvent[]>("");
+      const preferred = id || localStorage.getItem("event");
+      const event = list.find(e => e.id === preferred) ?? list[0];
+      setEvents(list);
+      setSelected(event?.id ?? "");
+      if (!event) return;
+      localStorage.setItem("event", event.id);
+      const prefix = "/" + event.id;
+      const [venues, locations, roster, map] = await Promise.all([
+        api<Named[]>(prefix + "/buildings"),
+        api<Room[]>(prefix + "/rooms"),
+        api<Team[]>(prefix + "/teams"),
+        api<TableLocation[]>(prefix + "/tables"),
+      ]);
+      setBuildings(venues);
+      setRooms(locations);
+      setTeams(roster);
+      setTables(map);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => { void load(); }, []);
+
+  function open(kind: Action, buildingId = "") {
+    setAction(kind);
+    setBuilding(buildingId);
+    setFormError("");
+    setNotice("");
+    dialog.current?.querySelector("form")?.reset();
+    dialog.current?.showModal();
+    requestAnimationFrame(() => dialog.current?.querySelector("input")?.focus());
+  }
+
+  async function save(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const fields = Object.fromEntries(new FormData(e.currentTarget));
+    setSaving(true);
+    setFormError("");
+    try {
+      let id = selected;
+      if (action === "event") {
+        id = (await api<JudgingEvent>("", fields)).id;
+      } else if (action === "building") {
+        await api(base + "/buildings", fields);
+      } else if (action === "room") {
+        await api(base + "/buildings/" + building + "/rooms", fields);
+      } else {
+        await api(base + "/teams", {
+          ...fields, room_id: available.find(t=>t.table_number===Number(fields.table_number))?.room_id, table_number: Number(fields.table_number),
+          description: fields.description || null,
+        });
+      }
+      dialog.current?.close();
+      setNotice({event:"Event created", building:"Building added", room:"Room added", team:"Team registered"}[action]);
+      await load(id);
+    } catch (err) {
+      setFormError((err as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const buildingName = (id: string | null) => buildings.find(b => b.id === id)?.name;
+  const roomName = (id: string | null) => rooms.find(r => r.id === id)?.name;
+  const occupied = new Set(teams.map(t=>t.table_number));
+  const available = tables.filter(t=>!occupied.has(t.table_number));
+  return <>
+    <header><div className="wrap flex h-18 items-center justify-between gap-3">
+      <div className="flex items-center gap-2 text-xl font-bold tracking-tight">
+        <svg width="32" height="36" viewBox="0 0 36 40" aria-hidden="true">
+          <path fill="#ff802e" d="M1 2H35V19Q35 31 18 39Q1 31 1 19Z"/>
+          <path fill="#192333" d="M1 2H10L1 12M16 2H25L1 26V16M31 2H35V8L10 34L5 29M35 14V23L19 39L13 36"/>
+        </svg>HackPrinceton
+      </div>
+      <small>Organizer</small>
+    </div></header>
+    <main className="wrap py-9">
+      <div className="mb-7 flex flex-wrap items-center justify-between gap-3">
+        <h1>Event setup</h1>
+        {!!events.length && <div className="flex flex-wrap gap-2">
+          <select aria-label="Current event" value={selected} disabled={loading}
+            onChange={e => { setNotice(""); void load(e.target.value); }}>
+            {events.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
+          </select>
+          <button onClick={() => open("event")}>+ New event</button>
+        </div>}
+      </div>
+      <nav className="mb-6 flex gap-6 border-b border-slate-200 font-semibold">
+        <Link className={"pb-3 "+(!roster ? "border-b-2 border-orange-500" : "text-slate-500")} href="/admin/setup">1. Venues &amp; tables</Link>
+        <Link className={"pb-3 "+(roster ? "border-b-2 border-orange-500" : "text-slate-500")} href="/admin/setup/teams">2. Teams &amp; Devpost</Link>
+      </nav>
+      {notice && <p className="mb-4 text-green-800" role="status">{notice}</p>}
+      {loading ? <p>Loading event setup…</p> : error ?
+        <section className="grid justify-items-start gap-3 p-6"><p role="alert">{error}</p>
+          <button onClick={() => load()}>Retry</button></section> :
+        !current ? <section className="grid justify-items-center gap-4 px-5 py-16 text-center">
+          <h2>Create your first event</h2>
+          <p>Give your hackathon a name, then add buildings, rooms and teams.</p>
+          <button className="primary" onClick={() => open("event")}>Create event</button>
+        </section> : <>
+          {!editable && <p className="mb-4">This event is {current.status}. Setup is read-only.</p>}
+          {!roster ? <>
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+              <div><h2>Table map</h2>
+                <p>Table numbers are unique across the event. Moving a table keeps its team ID and assignment.</p>
+              </div>
+              {editable && <div className="flex flex-wrap gap-2">
+                {rooms.length > 1 && tables.length > 0 && <MoveTables rooms={rooms} teams={teams}
+                  tables={tables} buildingName={buildingName} base={base}
+                  onMoved={message=>{setNotice(message); void load(selected);}}/>}
+                <button onClick={() => open("building")}>+ Add building</button>
+              </div>}
+            </div>
+            {!buildings.length && <section className="mb-5 p-6">Add your first building, then create a room to map its tables.</section>}
+            {buildings.map(b => {
+              const locations = rooms.filter(r => r.building_id === b.id);
+              const count = tables.filter(t => locations.some(r=>r.id===t.room_id)).length;
+              return <section key={b.id} className="mb-5">
+                <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-50 px-5 py-4">
+                  <div><h2>{b.name}</h2><p>{locations.length} room{locations.length===1?"":"s"} · {count} table{count===1?"":"s"}</p></div>
+                  {editable && <button onClick={() => open("room", b.id)}>+ Add room</button>}
+                </div>
+                {!locations.length && <p className="p-5">Add a room to assign tables in this building.</p>}
+                {locations.map(room => <RoomTables key={room.id} room={room} base={base} editable={editable}
+                  onDeleted={()=>{setNotice("Deleted room "+room.name); void load(selected);}}
+                  numbers={tables.filter(t=>t.room_id===room.id).map(t=>t.table_number)}
+                  refresh={numbers => {
+                    setTables(previous => [
+                      ...previous.filter(t => t.room_id !== room.id),
+                      ...numbers.map(table_number => ({ room_id: room.id, table_number })),
+                    ].sort((a,b) => a.table_number - b.table_number));
+                    setNotice("Tables saved for " + room.name);
+                  }}/>)}
+              </section>;
+            })}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <strong>{tables.length} tables mapped · {available.length} available</strong>
+              {!!tables.length && <Link className="primary rounded-lg px-5 py-3 font-semibold" href="/admin/setup/teams">Continue to teams →</Link>}
+            </div>
+          </> : <>
+          <p className="mb-4">{available.length} of {tables.length} tables available · <Link className="underline" href="/admin/setup">Edit table map</Link></p>
+          <Roster key={selected} base={base} teams={teams} tables={tables} editable={editable}
+            rooms={rooms} buildingName={buildingName} onRegister={() => open("team")}
+            onSaved={message => { setNotice(message); void load(selected); }}/>
+          </>}
+        </>}
+    </main>
+    <dialog ref={dialog} aria-labelledby="form-title" onCancel={e => { if (saving) e.preventDefault(); }}>
+      <form key={action + building} className="grid gap-4" onSubmit={save}>
+        <h2 id="form-title">{actions[action]}</h2>
+        {action === "room" && <p>{buildingName(building)}</p>}
+        {action !== "team" ? <label>{action === "event" ? "Event" : action === "building" ? "Building" : "Room"} name
+          <input name="name" required maxLength={100}/></label> : <>
+          <label>Project name<input name="project_name" required maxLength={100}/></label>
+          <label>Table number<select name="table_number" required defaultValue="">
+            <option value="">Select an available table</option>
+            {available.map(t => <option key={t.table_number} value={t.table_number}>
+              {t.table_number} · {buildingName(rooms.find(r=>r.id===t.room_id)!.building_id)} · {roomName(t.room_id)}
+            </option>)}
+          </select></label>
+          <label>Description (optional)<textarea name="description" rows={3}/></label>
+        </>}
+        {formError && <p role="alert" className="text-red-800">{formError}</p>}
+        <div className="flex justify-end gap-2">
+          <button type="button" disabled={saving} onClick={() => dialog.current?.close()}>Cancel</button>
+          <button disabled={saving} className="primary">{saving ? "Saving…" : actions[action]}</button>
+        </div>
+      </form>
+    </dialog>
+  </>;
+}

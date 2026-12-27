@@ -1,7 +1,7 @@
 from uuid import UUID
 
 from sqlalchemy import CheckConstraint, ForeignKey, ForeignKeyConstraint, UniqueConstraint, func
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from models import Base
 
@@ -44,5 +44,20 @@ class Room(Base):
     __table_args__ = (
         ForeignKeyConstraint(["event_id", "building_id"], ["buildings.event_id", "buildings.id"]),
         UniqueConstraint("building_id", "name"),
+        UniqueConstraint("event_id", "id", name="uq_room_event"),
         UniqueConstraint("event_id", "building_id", "id"),
     )
+
+
+class VenueTable(Base):
+    __tablename__ = "venue_tables"
+
+    event_id: Mapped[UUID] = mapped_column(primary_key=True)
+    table_number: Mapped[int] = mapped_column(primary_key=True)
+    room_id: Mapped[UUID]
+    __table_args__ = (
+        CheckConstraint("table_number > 0"),
+        ForeignKeyConstraint(["event_id", "room_id"], ["rooms.event_id", "rooms.id"]),
+        UniqueConstraint("event_id", "table_number", "room_id"),
+    )
+    room: Mapped[Room] = relationship(lazy="joined")

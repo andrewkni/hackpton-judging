@@ -1,4 +1,4 @@
-# Environment variables
+# Local environment
 .env
 .env.*
 !.env.example
@@ -6,8 +6,30 @@
 # Python
 .venv/
 __pycache__/
-*.pyc
+*.py[cod]
 .pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Next.js and TypeScript
+node_modules/
+.next/
+next-env.d.ts
+*.tsbuildinfo
+/frontend/out/
+/frontend/.vercel/
+/frontend/AGENTS.md
+npm-debug.log*
+
+# Frontend test output
+/frontend/coverage/
+/frontend/playwright-report/
+/frontend/test-results/
 
 # macOS
 .DS_Store
+
+# Local session notes
+/HANDOFF.md
