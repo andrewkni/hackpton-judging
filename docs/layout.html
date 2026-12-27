@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HackPrinceton · Judging preview</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f7f8fa;color:#192333;font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;--line:#e1e5eb;--orange:#f97829}
+header,article,details{background:white;border:1px solid var(--line)}header{border-width:0 0 1px}
+.wrap,main{width:min(1120px,93%);margin:auto}.row,nav,.brand{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.brand{font-size:19px;letter-spacing:-.7px;font-weight:750;justify-content:start}.wrap{min-height:74px}
+button,input,select,textarea{font:inherit;color:inherit;border:1px solid #d9dee5;border-radius:8px;background:white;padding:10px 15px;max-width:100%}
+button{cursor:pointer;font-size:14px;font-weight:600}button:hover,summary:hover{background:#fff5ed;border-color:#ef9c67}
+nav{gap:28px}nav button,.link{border:0;background:transparent;border-radius:0;color:#596577;padding:25px 2px;border-bottom:3px solid transparent}
+nav .on,.link{color:#b94708}nav .on{border-color:var(--orange)}.link{padding:7px}
+main{margin:36px auto 60px}h1,h2,h3,p{margin:0}h1{font-size:34px;letter-spacing:-1.3px}h2{font-size:19px;letter-spacing:-.45px}h3{font-size:16px}
+small,.muted,footer{color:#626e80;font-size:14px}footer{text-align:center;margin:30px 0}
+.tag{display:inline-block;font-weight:600;font-size:12px;border-radius:20px;padding:4px 10px;background:#edf0f5;color:#536177;white-space:nowrap}
+.green{background:#e4f6ee;color:#106847}.amber{background:#fff0d9;color:#944700}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin:24px 0}
+article,details{border-radius:14px;padding:24px;margin:14px 0;box-shadow:0 2px 3px #14203403}.grid article{margin:0}
+.ring{width:124px;aspect-ratio:1;flex:none;border-radius:50%;background:conic-gradient(var(--orange) 70%,#f0f1f4 0);display:grid;place-items:center}
+.ring b{border-radius:50%;background:white;width:104px;line-height:104px;text-align:center;font-size:30px;letter-spacing:-1px}
+.big{font-size:30px;font-weight:700;letter-spacing:-1px}.stats{justify-content:start;gap:30px;margin-top:20px}
+.track{background:#eef0f4;border-radius:5px;height:8px;margin-top:8px}.track i{display:block;height:100%;background:var(--orange);border-radius:inherit}
+.space{margin-top:18px}.table{padding:0;overflow:hidden}.scroll{overflow:auto}.tools{padding:18px 22px;flex-wrap:wrap}
+table{width:100%;border-collapse:collapse;white-space:nowrap;text-align:left;font-size:14px;font-variant-numeric:tabular-nums}th,td{padding:14px 22px;border-top:1px solid var(--line)}th{background:#fafbfc;color:#576173;font-size:13px}
+td:first-child{font-weight:600}.initial{display:inline-grid;place-items:center;border-radius:50%;background:#eef1fb;color:#42588a;width:34px;height:34px;font-size:12px;margin-right:12px}
+tr:nth-child(even) .initial{background:#fbeee2;color:#95532a}.dark,.dark:hover,.primary{background:#202a38;color:white;border-color:#202a38}.primary,.primary:hover{background:#ff853d;color:#251705;border-color:#ff853d}
+.phone{max-width:490px;margin:24px auto}.phone button,.phone select{min-height:46px}.phone article{padding:18px}.phone h1{font-size:28px}.phone select,textarea,.wide{width:100%}textarea{resize:vertical;margin-top:12px;font-size:16px}.phone .row button{flex:1;padding:10px 6px}
+summary{cursor:pointer;font-weight:600}details{padding:18px}details p,label{display:block;margin-top:12px}.banner{background:#ffecd9;color:#80390e;padding:12px;border-radius:9px;font-size:14px;margin-bottom:18px}
+@media(max-width:850px){.wrap{flex-wrap:wrap;padding-top:12px;gap:6px}nav{order:3;width:100%;gap:4px}nav button{padding:14px 2px}.grid{grid-template-columns:1fr}.brand{font-size:16px;gap:5px}main{margin-top:22px}.stats{gap:16px}.ring{width:92px}.ring b{width:76px;line-height:76px;font-size:24px}.big{font-size:24px}article{padding:16px}.tools{padding:14px}.tools input{width:100%}h1{font-size:28px}.wrap>button{padding:9px}.tools .row{flex-wrap:wrap}}
+</style>
+<header><div class="wrap row"><div class="brand"><svg width="34" height="38" viewBox="0 0 36 40" aria-hidden="true"><path fill="#ff802e" d="M1 2H35V19Q35 31 18 39Q1 31 1 19Z"/><path fill="#192333" d="M1 2H10L1 12M16 2H25L1 26V16M31 2H35V8L10 34L5 29M35 14V23L19 39L13 36"/></svg>HackPrinceton</div><nav></nav><button id="switch"></button></div></header>
+<main></main>
+<script>
+const $=s=>document.querySelector(s),app=$('main')
+const judges=['Maya Chen','Julian Reed','Amara Shah','Noah Kim','Leah Ortiz','Sam Diaz']
+const projects=['Canopy','Quiet Hours','Field Notes','Loop Lab','Daybreak']
+const buildings=['Friend Center','McCosh Hall']
+const tag=(s,c='')=>'<span class="tag '+c+'">'+s+'</span>'
+const bar=n=>'<div class="track"><i style="width:'+n+'%"></i></div>'
+const title=t=>'<div class="row"><div><small>HackPrinceton · Fall 2026</small><h1>'+t+'</h1></div>'+tag('●  Live','green')+'</div>'
+const table=(headers,rows)=>'<div class="scroll"><table><thead><tr>'+headers.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(v=>'<td>'+v+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'
+const hint='<footer>Layout preview · Fictional data · Reload to reset</footer>'
+let page=1,person=0,mode=0
+const batches=judges.map(()=>({states:['Evaluated','Evaluated','Not present','',''],notes:[],ranks:[]}))
+function show(p=1){
+ page=p
+ $('nav').innerHTML=p===4?'':['Setup','Live Judging','Results','Settings'].map((t,i)=>'<button class="'+(i===(p===5?1:p)?'on':'')+'" onclick="show('+i+')">'+t+'</button>').join('')
+ $('#switch').textContent=p===4?'Organizer preview':'Judge preview'
+ $('#switch').onclick=()=>{if(p===4)show();else{person=0;show(4)}}
+ app.className=p>=4?'phone':''
+ app.innerHTML=[setup,live,results,settings,judge,judge][p]()+hint
+ if(p===1)roster(mode)
+ if(p>=4)document.querySelectorAll('textarea').forEach((el,i)=>el.value=batches[person].notes[i]||'')
+}
+function live(){return title('Live judging')+
+'<div class="grid"><article><div class="row"><h2>Review progress</h2><small>100 active teams</small></div><div class="row stats"><div class="ring"><b>70%</b></div><div><div class="big">210 <small>of 300 submitted</small></div><p class="muted">30 pending · 60 still needed</p><p class="space"><b>42 teams</b> fully reviewed</p></div></div></article><article><h2>Coverage by building</h2>'+
+buildings.map((b,i)=>'<div class="row space"><b>'+b+'</b><small>'+['144 / 180 · 80%','66 / 120 · 55%'][i]+'</small></div>'+bar([80,55][i])).join('')+'</article></div><div class="row"><h2>Judge activity</h2><small>14 judging · 4 waiting · 2 finished</small></div><article class="table"><div class="row tools"><div id="tabs"></div><input type="search" aria-label="Search roster" placeholder="Search roster" oninput="filterRows(this.value)"></div><div id="list"></div></article>'}
+function filterRows(q){document.querySelectorAll('tbody tr').forEach(r=>r.hidden=!r.textContent.toLowerCase().includes(q.toLowerCase()))}
+function roster(m){
+ mode=m
+ $('input').value=''
+ $('#tabs').innerHTML=['Judges','Teams'].map((t,i)=>'<button class="'+(m===i?'dark':'')+'" onclick="roster('+i+')">'+t+'</button>').join(' ')
+ $('#list').innerHTML=m?table(['Team','Building','Table','Submitted','Pending','Availability','Points'],projects.map((t,i)=>['#'+(41+i)+' · '+t,buildings[0],21+i,[2,1,1,2,1][i]+' / 3',i<2?1:0,['At capacity','Available','Absent · held','Reserved','Reserved'][i],[5,2,0,3,1][i]])):
+ table(['Judge','Building','Status','Batches done','Current batch',''],judges.map((n,i)=>['<span class="initial">'+n.split(' ').map(w=>w[0]).join('')+'</span>'+n,buildings[i%2],i===1?tag('Waiting','amber'):i===4?tag('Finished'):tag('Judging','green'),(i===4?5:2)+' / 5',i===1||i===4?'—':'3 of 5 resolved','<button class="link" onclick="person='+i+';show(5)">View judge →</button>']))
+}
+function setup(){return title('Event setup')+'<p class="muted">Expand a section to review the event configuration.</p>'+[
+['Venues','Friend Center · Rooms 101 and 102 · 60 tables<br>McCosh Hall · Rooms 10 and 11 · 40 tables'],
+['Teams and tables','100 active teams · 100 assigned tables<br>Import preview checks team numbers, rooms and duplicate tables.'],
+['Judge distribution','Friend Center · 12 judges for 60 teams<br>McCosh Hall · 8 judges for 40 teams<br>Estimated workload in both buildings is 3 batches per judge.'],
+['Devpost mapping','Project Title → Project name<br>Submission Url → Project link<br>About The Project → Description<br>Opt-In Prize → Prize eligibility']].map(([h,t],i)=>'<details '+(i===0?'open':'')+'><summary>'+h+'</summary><p>'+t+'</p></details>').join('')}
+function settings(){return title('Settings')+'<article><h2>Judging rules</h2><p class="space">3 reviews per team · 5 teams per standard batch · 5 batches maximum per judge</p><p>First place earns 3 points, second earns 2 and third earns 1.</p></article><article><h2>Close judging</h2><p class="space">90 reviews remain unsubmitted across 58 teams.</p><details><summary>Review before closing</summary><p>Resolve open assignments first. Closing early requires confirmation and leaves incomplete results visible.</p></details></article>'}
+function results(){return title('Results')+'<article class="table"><div class="row tools"><h2>Leaderboard</h2><select aria-label="Prize" onchange="filterRows(this.value)"><option value="">All prizes</option><option>Climate</option><option>Education</option></select></div>'+table(['Rank','Project','Reviews','1st','2nd','3rd','Prize','Points'],[['1','Riverbed','3 / 3',3,0,0,'Climate',9],['2','Lighthouse','3 / 3',2,1,0,'Education',8],['3','Seedling','3 / 3',2,0,1,'Climate',7],['4','Canopy',tag('2 / 3 · Incomplete','amber'),1,1,0,'Climate',5]])+'</article><small>Submitted scores only. Prize filters preserve overall rank.</small>'}
+function judge(){
+ const b=batches[person],n=b.states.filter(Boolean).length,valid=projects.filter((_,i)=>b.states[i]==='Evaluated')
+ let top=(page===5?'<div class="banner"><b>Organizer mode</b> · Viewing '+judges[person]+'’s dashboard</div>':'')+'<small>HackPrinceton · Fall 2026</small><h1>'+judges[person]+'</h1><p>'+buildings[person%2]+' · '+(person===4?5:b.done?3:2)+' batches completed</p>'
+ if(person===1||b.done)return top+'<article><h2>'+(b.done?'Batch submitted':'Waiting for teams')+'</h2><p>Your next assignment will appear automatically when teams become available.</p></article>'
+ if(person===4)return top+'<article><h2>Judging complete</h2><p>You’ve reached your batch limit. Thank you!</p></article>'
+ return top+'<div class="row space"><b>Batch 3</b><small>'+n+' of 5 resolved</small></div>'+bar(n*20)+
+ projects.map((t,i)=>'<article><div class="row"><h2>'+t+'</h2>'+tag('Table '+(21+i))+'</div><small>Team '+(41+i)+' · Room '+(i<3?101:102)+'</small><textarea rows="1" placeholder="Optional notes" aria-label="Notes for '+t+'" oninput="batches[person].notes['+i+']=this.value"></textarea>'+(b.states[i]?tag(b.states[i],b.states[i]==='Evaluated'?'green':'amber'):'<div class="row space"><button class="primary" onclick="resolveVisit('+i+',true)">Mark as evaluated</button><button onclick="resolveVisit('+i+',false)">Not present</button></div>')+'</article>').join('')+
+ (n<5?'<p class="muted">Resolve every team to unlock rankings.</p>':'<article id="rank"><h2>Rank projects</h2>'+valid.slice(0,3).map((_,i)=>'<label>'+['First','Second','Third'][i]+' place<select onchange="batches[person].ranks['+i+']=this.value"><option value="">Choose project</option>'+valid.map(t=>'<option '+(b.ranks[i]===t?'selected':'')+'>'+t+'</option>').join('')+'</select></label>').join('')+'<p role="alert"></p><button class="wide primary space" onclick="submitPreview()">Submit &amp; get next batch</button></article>')
+}
+function resolveVisit(i,seen){batches[person].states[i]=seen?'Evaluated':'Not present';show(page);$('#rank')?.scrollIntoView()}
+function submitPreview(){const a=Array.from(document.querySelectorAll('select'),s=>s.value);if(a.includes('')||new Set(a).size!==a.length){$('[role=alert]').textContent='Choose a different project for each place.';return}batches[person].done=true;show(page);scrollTo(0,0)}
+show()
+</script></html>
