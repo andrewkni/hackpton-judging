@@ -120,16 +120,13 @@ def test_devpost_import(setup):
     project, = result["projects"]
     assert project["sponsors"] == ["Maps", "Data"]
     assert client.get(path + "/teams").json() == []
-    payload = project
-    assert client.post(path + "/devpost/import", json=[payload]).status_code == 200
+    payload = {"projects": [project]}
+    assert client.post(path + "/devpost/import", json=payload).status_code == 200
     team, = client.get(path + "/teams").json()
-    assert team["devpost_url"] == url
-    assert team["main_track"] == "Climate"
-    assert team["sponsors"] == ["Data", "Maps"]
-    assert client.post(path + "/devpost/import", json=[payload]).status_code == 409
-    linked = dict(project, team_id=team["id"])
-    assert client.post(path + "/devpost/import", json=[linked]).status_code == 200
-    assert client.get(path + "/teams").json() == [team]
+    assert team["team_number"] == 1 and team["table_number"] is None
+    assert team["devpost_url"] == url and team["sponsors"] == ["Data", "Maps"]
+    assert client.post(path + "/devpost/import", json=payload).status_code == 200
+    assert len(client.get(path + "/teams").json()) == 1
 
 
 def test_devpost_validation(setup):
@@ -141,20 +138,37 @@ def test_devpost_validation(setup):
     assert preview_csv(path, 'A,https://example.org/example,Health,,,Submitted\n')["errors"]
 
 
-def test_devpost_rollback_and_linking(setup):
+def test_devpost_replacement_titles_order_and_outdated_data(setup):
     path, data = setup
-    team = create(path + "/teams", **data)
-    first = dict(title="Renamed", url="https://devpost.com/software/test", track="Science",
-                 sponsors=[], team_id=team["id"])
-    second = dict(first, url="https://devpost.com/software/other")
-    assert client.post(path + "/devpost/import", json=[first, second]).status_code == 409
-    assert client.get(path + "/teams").json() == [team]
+    old = {"title": "Old", "url": "https://devpost.com/software/test", "track": "Science",
+           "sponsors": ["Old sponsor"], "description": "Old description"}
+    assert client.post(path + "/devpost/import", json={"projects": [old]}).status_code == 200
     other = "/api/events/" + create("/api/events", name="Spring")["id"]
-    assert client.post(other + "/devpost/import", json=[first]).status_code == 409
-    assert client.post(path + "/devpost/import", json=[first]).status_code == 200
-    updated, = client.get(path + "/teams").json()
-    assert updated["project_name"] == "Renamed"
-    assert updated["table_number"] == team["table_number"]
+    second = {"title": "Same title", "url": "https://devpost.com/software/z", "track": "Science", "sponsors": ["New"]}
+    third = {"title": "Same title", "url": "https://devpost.com/software/a", "track": "Arts", "sponsors": []}
+    invalid = client.post(path + "/devpost/import", json={"projects": [second, {**third, "url": "bad"}]})
+    assert invalid.status_code == 422
+    assert client.get(path + "/teams").json()[0]["project_name"] == "Old"
+    assert client.post(other + "/devpost/import", json={"projects": [third]}).status_code == 200
+    assert client.post(path + "/devpost/import", json={"projects": [second, third]}).status_code == 200
+    result = client.get(path + "/teams").json()
+    assert [(t["team_number"], t["devpost_url"], t["project_name"]) for t in result] == [
+        (1, third["url"], "Same title"), (2, second["url"], "Same title")]
+    assert result[0]["sponsors"] == [] and result[1]["sponsors"] == ["New"]
+    assert result[0]["table_number"] is None
+    assert client.get(path + "/teams").json() != client.get(other + "/teams").json()
+
+
+def test_devpost_import_invalid_rollback_and_event_isolation(setup):
+    path, data = setup
+    existing = create(path + "/teams", **data)
+    other = "/api/events/" + create("/api/events", name="Spring")["id"]
+    payload = {"title": "Good", "url": "https://devpost.com/software/good", "track": "Science", "sponsors": []}
+    invalid = {"title": "Bad", "url": "https://devpost.com/software/good/", "track": "Science", "sponsors": []}
+    response = client.post(path + "/devpost/import", json={"projects": [payload, invalid]})
+    assert response.status_code == 422
+    assert client.get(path + "/teams").json() == [existing]
+    assert client.get(other + "/teams").json() == []
 
 
 def test_table_map(setup):
@@ -189,7 +203,7 @@ def test_import_then_assign(setup):
     path, data = setup
     projects = [dict(url="https://devpost.com/software/" + name, title=name, track="Art", sponsors=[])
                 for name in ("zulu", "alpha")]
-    assert client.post(path + "/devpost/import", json=projects).status_code == 200
+    assert client.post(path + "/devpost/import", json={"projects": projects}).status_code == 200
     teams = client.get(path + "/teams").json()
     assert all(t["table_number"] is None and t["building_id"] is None for t in teams)
     a, z = [t["id"] for t in teams]

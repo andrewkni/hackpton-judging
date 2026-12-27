@@ -135,3 +135,14 @@ def clear_tables(event_id: UUID, session: Session = Depends(get_session)):
             .values(table_number=None, table_override=False)
         )
     return {"cleared": result.rowcount}
+
+
+@router.delete("/{team_id}")
+def delete_team(event_id: UUID, team_id: UUID, session: Session = Depends(get_session)):
+    with session.begin():
+        require_event(session, event_id, editing=True)
+        team = session.scalar(select(Team).where(Team.id == team_id, Team.event_id == event_id))
+        if team is None:
+            raise HTTPException(404, "Team not found in this event")
+        session.delete(team)
+    return {"deleted": True}

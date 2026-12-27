@@ -5,7 +5,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Form, HTTPException, UploadFile
 from pydantic import BaseModel, Field, StringConstraints
-from sqlalchemy import select
+from sqlalchemy import select, delete
 from sqlalchemy.orm import Session
 
 from database import get_session
@@ -123,41 +123,33 @@ class Submission(BaseModel):
     track: Track
     sponsors: list[Track]
     description: str | None = None
-    team_id: UUID | None = None
+
+
+class ImportRequest(BaseModel):
+    projects: Annotated[list[Submission], Field(min_length=1, max_length=1000)]
 
 
 @router.post("/import")
-def save(event_id: UUID, projects: Annotated[list[Submission], Field(min_length=1, max_length=1000)],
+def save(event_id: UUID, request: ImportRequest,
          session: Session = Depends(get_session)):
     with session.begin():
         require_event(session, event_id, editing=True)
-        teams = session.scalars(select(Team).where(Team.event_id == event_id)).all()
-        last_number = max((t.team_number for t in teams), default=0)
-        roster = {t.id: t for t in teams}
-        urls = {t.devpost_url: t.id for t in teams if t.devpost_url}
         used = set()
-        for p in sorted(projects, key=lambda project: project.url):
+        normalized = []
+        for p in request.projects:
             url = canonical_url(p.url)
             if not url or url in used or any("\0" in v for v in
                     [url, p.title, p.track, p.description or "", *p.sponsors]):
                 raise HTTPException(422, f"Invalid or repeated submission for {p.title}")
             used.add(url)
-            if url in urls and urls[url] != p.team_id:
-                raise HTTPException(409, f"{p.title} is already linked. Refresh the roster.")
-            if p.team_id:
-                team = roster.get(p.team_id)
-                if not team or team.devpost_url not in (None, url):
-                    raise HTTPException(409, f"Invalid or already linked team for {p.title}")
-            else:
-                last_number += 1
-                team = Team(event_id=event_id, team_number=last_number)
-                session.add(team)
-            team.project_name = p.title
-            team.devpost_url = url
-            team.main_track = p.track
-            if p.description:
-                team.description = p.description
-            existing = {entry.track for entry in team.entries}
-            for sponsor in sorted(set(p.sponsors) - existing):
-                team.entries.append(SponsorEntry(track=sponsor))
-    return {"imported": len(projects)}
+            normalized.append((url, p))
+        # Validation finishes before the first write. Deleting Team rows lets
+        # PostgreSQL cascade to team_sponsors through its FK.
+        session.execute(delete(Team).where(Team.event_id == event_id))
+        for number, (url, p) in enumerate(sorted(normalized, key=lambda item: item[0]), 1):
+            team = Team(event_id=event_id, team_number=number, project_name=p.title,
+                        devpost_url=url, main_track=p.track, description=p.description,
+                        table_number=None, table_override=False)
+            team.entries = [SponsorEntry(track=sponsor) for sponsor in sorted(set(p.sponsors))]
+            session.add(team)
+    return {"imported": len(request.projects)}

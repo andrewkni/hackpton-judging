@@ -75,9 +75,23 @@ export default function Roster({base, teams, tables, rooms, editable, buildingNa
     }
   }
 
+  async function deleteTeam(team: Team) {
+    if (!window.confirm(`Delete “${team.project_name}” from the roster?`)) return;
+    setBusy(true);
+    setError("");
+    try {
+      await api(base + "/teams/" + team.id, undefined, "DELETE");
+      onSaved(`Deleted ${team.project_name}`);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return <>
     {editable && !assigning && <fieldset disabled={busy || changes > 0}>
-      <DevpostImport base={base} teams={teams} onSaved={count => onSaved("Imported " + count + " Devpost projects")}/>
+      <DevpostImport base={base} teamCount={teams.length} onSaved={count => onSaved("Imported " + count + " Devpost projects")}/>
     </fieldset>}
     {editable && !assigning && !!teams.length && <section style={{overflow:"visible"}} className="mb-6 flex flex-wrap items-center justify-between gap-3 p-5">
       <div><h2>Table assignments</h2>
@@ -119,7 +133,7 @@ export default function Roster({base, teams, tables, rooms, editable, buildingNa
       </div>}
       {error && <p role="alert" className="p-4 text-red-800">{error}</p>}
       {visible.length ? <div className="max-h-[65vh] overflow-auto"><table className="w-full">
-        <thead className="sticky top-0 z-1"><tr>{["Table","Project","Building","Room"].map(h=><th key={h}>{h}</th>)}</tr></thead>
+        <thead className="sticky top-0 z-1"><tr>{["Table","Project","Building","Room",...(editable ? ["\u200b"] : [])].map(h=><th key={h}>{h}</th>)}</tr></thead>
         <tbody>{visible.map(({team:t, text, room, building, issue}) => <tr key={t.id} className={issue ? "bg-red-50" : edits[t.id] ? "bg-orange-50" : ""}>
           <td>{editable && !preview ? <input className="table-cell-input" inputMode="numeric" placeholder={assigning ? "Auto" : "—"}
             aria-label={(assigning ? "Override for " : "Table for ")+t.project_name} aria-invalid={!!issue} disabled={busy}
@@ -142,6 +156,7 @@ export default function Roster({base, teams, tables, rooms, editable, buildingNa
               {t.sponsors.map(s => <p key={s}>{s}</p>)}</details>}
           </td>
           <td>{building ?? "—"}</td><td>{room?.name ?? "—"}</td>
+          {editable && <td className="text-right"><button type="button" className="px-2 py-1 text-sm text-red-700" aria-label={`Delete ${t.project_name}`} title="Delete team" disabled={busy || assigning || !!preview || changes > 0} onClick={()=>deleteTeam(t)}>Delete</button></td>}
         </tr>)}</tbody>
       </table></div> : <p className="px-5 pb-6">{search ? "No matching teams." : "No teams registered yet."}</p>}
     </section>
