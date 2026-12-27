@@ -1,12 +1,21 @@
-from pydantic import BaseModel, Field
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, PositiveInt
+
+from schemas.venue import Name
 
 
 class TeamCreate(BaseModel):
-    name: str = Field(min_length=1, max_length=100)
-    table: int = Field(gt=0)
+    model_config = ConfigDict(extra="forbid")
+    room_id: UUID
+    team_number: PositiveInt
+    project_name: Name
+    table_number: PositiveInt
+    description: str | None = None
 
 
-class TeamResponse(BaseModel):
-    id: int
-    name: str
-    table: int
+class TeamResponse(TeamCreate):
+    id: UUID
+    event_id: UUID
+    building_id: UUID
+    status: str

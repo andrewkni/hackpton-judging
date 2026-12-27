@@ -98,7 +98,8 @@ No timeout releases. Full coverage requires three submitted reviews for each act
 
 - [Podium's algorithm](https://github.com/Kevin-Liu-01/Podium) informs pressure, variety and proximity. Follow the specification's ordered comparison and soft similarity penalty. Use table numbers for distance. Preserve MIT notices if source is reused.
 - Map `Project Title`, `Submission Url` and `About The Project` to project details. Read the single main track from `What Main Hack Princeton Track Are You Submitted For?`. Collect sponsor tracks from `Opt-In Prize` across rows sharing the same submission URL. Keep `Opt In` separate. Preview matches before linking to teams. Never silently join on title alone.
-- Proposed defaults pending organizer review: share rank on tied totals, require unique table numbers within a building, and flag paused teams separately at closure. Confirm how to handle outstanding active batches before forced closure. Prefer explicit resolution or audited cancellation so pending work is never silently lost.
+- Table numbers run sequentially across the entire event. A number can be reused at a different event.
+- Proposed defaults pending organizer review include sharing rank on tied totals and flagging paused teams separately at closure. Confirm how to handle outstanding active batches before forced closure. Prefer explicit resolution or audited cancellation so pending work is never silently lost.
 - Sponsors judge independently outside the platform. Defer custom rubrics, normalization, routing, native apps and live Devpost integration. Batch limits provide capacity without guaranteeing coverage.
 
 ## Optimizer contract

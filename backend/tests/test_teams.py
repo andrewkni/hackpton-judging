@@ -1,64 +1,105 @@
-from fastapi.testclient import TestClient
-from main import app
-
 import pytest
-from copy import deepcopy
-from routers import teams
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
+
+from database import engine, get_session
+from main import app
 
 client = TestClient(app)
 
+
 @pytest.fixture(autouse=True)
-def reset_teams():
-    original_teams = deepcopy(teams.teams)
+def isolate_requests():
+    with engine.connect() as connection:
+        transaction = connection.begin()
 
-    yield
+        def test_session():
+            with Session(bind=connection, join_transaction_mode="create_savepoint") as session:
+                yield session
 
-    teams.teams = original_teams
-
-
-def test_get_teams():
-    response = client.get("/teams")
-
-    assert response.status_code == 200
-    assert isinstance(response.json(), list)
-
-def test_get_team():
-    response = client.get("/teams/1")
-
-    assert response.status_code == 200
-    assert response.json()["name"] == "EcoTrack"
-    assert response.json()["table"] == 12
-
-def test_team_not_found():
-    response = client.get("/teams/999")
-
-    assert response.status_code == 404
-
-def test_invalid_team_id():
-    response = client.get("/teams/abc")
-    assert response.status_code == 422
-
-def test_duplicate_table():
-    response = client.post(
-        "/teams",
-        json={"name": "TestTeam", "table": 12}
-    )
-
-    assert response.status_code == 409
-
-def test_create_team():
-    response = client.post(
-        "/teams",
-        json={"name": "TigerAI", "table": 24}
-    )
-
-    assert response.status_code == 201
+        app.dependency_overrides[get_session] = test_session
+        try:
+            yield
+        finally:
+            del app.dependency_overrides[get_session]
+            transaction.rollback()
 
 
-def test_create_another_team():
-    response = client.post(
-        "/teams",
-        json={"name": "PrincetonAI", "table": 24}
-    )
+def create(path, **data):
+    response = client.post(path, json=data)
+    assert response.status_code == 201, response.text
+    return response.json()
 
-    assert response.status_code == 201
+
+def venue(event, name):
+    building = create(f"{event}/buildings", name=name)
+    return create(f"{event}/buildings/{building['id']}/rooms", name="101")
+
+
+@pytest.fixture
+def setup():
+    event = create("/api/events", name="Fall")
+    assert event["status"] == "setup"
+    path = "/api/events/" + event["id"]
+    room = venue(path, "Friend Center")
+    return path, dict(room_id=room["id"], team_number=1, table_number=12, project_name="Canopy")
+
+
+def test_setup(setup):
+    path, data = setup
+    team = create(path + "/teams", **data)
+    assert team["building_id"] == client.get(path + "/buildings").json()[0]["id"]
+    assert team["room_id"] == client.get(path + "/rooms").json()[0]["id"]
+    assert client.get(path + "/teams").json() == [team]
+    assert client.get(path + "/teams/" + team["id"]).json() == team
+
+
+def test_cross_event(setup):
+    path, data = setup
+    team = create(path + "/teams", **data)
+    other = "/api/events/" + create("/api/events", name="Spring")["id"]
+    assert client.get(other + "/teams").json() == []
+    assert client.get(other + "/teams/" + team["id"]).status_code == 404
+    assert client.post(other + "/teams", json=data).status_code == 404
+    assert client.post(other + "/buildings/" + team["building_id"] + "/rooms",
+                       json={"name": "102"}).status_code == 404
+
+
+def test_table_scope(setup):
+    path, data = setup
+    team = create(path + "/teams", **data)
+    room = create(path + "/buildings/" + team["building_id"] + "/rooms", name="102")
+    data.update(room_id=room["id"], team_number=2)
+    assert client.post(path + "/teams", json=data).status_code == 409
+    data["room_id"] = venue(path, "McCosh")["id"]
+    assert client.post(path + "/teams", json=data).status_code == 409
+    data["table_number"] = 13
+    create(path + "/teams", **data)
+
+
+def test_table_reuse_across_events(setup):
+    path, data = setup
+    create(path + "/teams", **data)
+    other = "/api/events/" + create("/api/events", name="Spring")["id"]
+    data["room_id"] = venue(other, "Friend Center")["id"]
+    create(other + "/teams", **data)
+
+
+def test_duplicate_team_number(setup):
+    path, data = setup
+    create(path + "/teams", **data)
+    data["table_number"] = 13
+    assert client.post(path + "/teams", json=data).status_code == 409
+
+
+@pytest.mark.parametrize("change", [
+    {"project_name": "  "}, {"table_number": 0}, {"team_number": -1}, {"event_id": "override"}
+])
+def test_validation(setup, change):
+    path, data = setup
+    assert client.post(path + "/teams", json=data | change).status_code == 422
+
+
+def test_demo_routes_removed():
+    for path in ("/hello", "/teams"):
+        assert client.get(path).status_code == 404
