@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api, type Room, type TableLocation, type Team } from "../../../lib/api";
 import DevpostImport from "./DevpostImport";
+import TrashButton from "./TrashButton";
 
 type Props = {
   base: string;
@@ -157,7 +158,8 @@ export default function Roster({base, teams, tables, rooms, editable, buildingNa
               {t.sponsors.map(s => <p key={s}>{s}</p>)}</details>}
           </td>
           <td>{building ?? "—"}</td><td>{room?.name ?? "—"}</td>
-          {editable && <td className="text-right"><button type="button" className="trash" aria-label={`Delete ${t.project_name}`} title="Delete team" disabled={busy || assigning || !!preview || changes > 0} onClick={()=>deleteTeam(t)}><svg aria-hidden="true" viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="M3.5 5.5h13M7 5.5V3.7h6v1.8m2 0-.7 11H5.7L5 5.5m3.2 3v5m3.6-5v5" strokeLinecap="round" strokeLinejoin="round"/></svg></button></td>}
+          {editable && <td className="text-right"><TrashButton label={`Delete ${t.project_name}`} title="Delete team"
+            disabled={busy || assigning || !!preview || changes > 0} onClick={() => void deleteTeam(t)}/></td>}
         </tr>)}</tbody>
       </table></div> : <p className="px-5 pb-6">{search ? "No matching teams." : "No teams registered yet."}</p>}
     </section>

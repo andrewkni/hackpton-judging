@@ -14,12 +14,12 @@ export type Team = {
   building_id: string | null;
 };
 
-export async function api<T>(path: string, data?: object, method?: "DELETE"): Promise<T> {
-  const response = await fetch("/api/events" + path, method ? { method } : data ? {
-    method: "POST",
+export async function api<T>(path: string, data?: object, method?: "DELETE" | "PATCH"): Promise<T> {
+  const response = await fetch("/api/events" + path, data ? {
+    method: method ?? "POST",
     headers: data instanceof FormData ? undefined : { "Content-Type": "application/json" },
     body: data instanceof FormData ? data : JSON.stringify(data),
-  } : { cache: "no-store" });
+  } : { method, cache: "no-store" });
   if (!response.ok) {
     const { detail } = await response.json().catch(() => ({}));
     throw new Error(typeof detail === "string" ? detail :

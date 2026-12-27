@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
+import Judges from "./Judges";
 import Roster from "./Roster";
 import MoveTables from "./MoveTables";
 import RoomTables from "./RoomTables";
@@ -10,7 +11,18 @@ import { api, type JudgingEvent, type Named, type Room, type Team, type TableLoc
 const actions = { event: "Create event", building: "Add building", room: "Add room", team: "Register team" };
 type Action = keyof typeof actions;
 
-export default function Setup({ roster }: { roster: boolean }) {
+const steps = [
+  { path: "", title: "Venues & tables" },
+  { path: "/judges", title: "Judges & check-in" },
+  { path: "/teams", title: "Teams & Devpost" },
+  { path: "/practice", title: "Practice round", pending: "Sample batches will be available here once the judging workflow is built." },
+  { path: "/live", title: "Begin judging", pending: "This step will start live judging and show the organizer dashboard." },
+  { path: "/finalists", title: "Finalist selection", pending: "Top teams by main track will appear here after judging." },
+];
+
+export default function Setup({ pathname }: { pathname: string }) {
+  const setupPath = "/admin/setup";
+  const step = steps.find(item => setupPath + item.path === pathname) ?? steps[0];
   const [tables, setTables] = useState<TableLocation[]>([]);
   const [events, setEvents] = useState<JudgingEvent[]>([]);
   const [selected, setSelected] = useState("");
@@ -117,8 +129,8 @@ export default function Setup({ roster }: { roster: boolean }) {
       </div>
       <small>Organizer</small>
     </div></header>
-    <main className="wrap relative z-10 py-7">
-      <div className="mb-7 flex flex-wrap items-end justify-between gap-4 border-b border-slate-200 pb-5">
+    <main className={`setup-workspace wrap relative z-10 py-7 ${step.path === "/judges" ? "judge-workspace" : ""}`}>
+      <div className="setup-heading mb-7 flex flex-wrap items-end justify-between gap-4 border-b border-slate-200 pb-5">
         <div><p className="mb-1 text-xs font-semibold uppercase tracking-wider text-slate-500">Organizer workspace</p>
           <h1>{loading ? <span aria-hidden="true" className="inline-block h-10 w-52 animate-pulse rounded bg-slate-200 align-middle"/> : current?.name ?? "Event setup"}</h1>
           {loading ? <span aria-hidden="true" className="mt-2 inline-block h-4 w-36 animate-pulse rounded bg-slate-100"/> : current && <p className="mt-1">Event setup <span className="mx-1">·</span><span className="capitalize">{current.status}</span></p>}</div>
@@ -130,23 +142,21 @@ export default function Setup({ roster }: { roster: boolean }) {
           <button onClick={() => open("event")}>+ New event</button>
         </div>}
       </div>
-      <div className="grid gap-6 lg:grid-cols-[230px_minmax(0,1fr)] lg:gap-8">
-      <aside className="h-fit rounded-xl border border-slate-200 bg-white p-3 shadow-sm lg:sticky lg:top-5">
+      <div className="setup-columns grid gap-6 lg:grid-cols-[230px_minmax(0,1fr)] lg:gap-8">
+      <aside className="h-fit rounded-xl border border-slate-200 bg-white p-3 shadow-sm lg:sticky lg:top-24">
         <p className="px-3 pb-2 pt-1 text-xs font-bold uppercase tracking-wider text-slate-500">Setup steps</p>
         <nav aria-label="Event setup steps" className="grid gap-1 sm:grid-cols-2 lg:grid-cols-1">
-          <Link aria-current={!roster ? "step" : undefined} className={`group flex items-start gap-3 rounded-lg p-3 transition-colors ${!roster ? "bg-orange-50 text-slate-950" : "text-slate-600 hover:bg-slate-50"}`} href="/admin/setup">
-            <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-full text-sm font-bold ${!roster ? "bg-orange-500 text-white" : "bg-slate-100 text-slate-600"}`}>1</span>
-            <span><strong className="block text-sm">Venues &amp; tables</strong><small className="block text-xs">Map buildings, rooms and tables</small></span>
-          </Link>
-          <Link aria-current={roster ? "step" : undefined} className={`group flex items-start gap-3 rounded-lg p-3 transition-colors ${roster ? "bg-orange-50 text-slate-950" : "text-slate-600 hover:bg-slate-50"}`} href="/admin/setup/teams">
-            <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-full text-sm font-bold ${roster ? "bg-orange-500 text-white" : "bg-slate-100 text-slate-600"}`}>2</span>
-            <span><strong className="block text-sm">Teams &amp; Devpost</strong><small className="block text-xs">Import projects and assign tables</small></span>
-          </Link>
+          {steps.map((item, index) => <Link key={item.path} href={setupPath + item.path} scroll={false}
+            aria-current={step === item ? "step" : undefined}
+            className={`flex items-center gap-3 rounded-lg p-3 text-sm font-semibold ${step === item ? "bg-orange-50 text-slate-950" : "text-slate-600 hover:bg-slate-50"}`}>
+            <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-full ${step === item ? "bg-orange-500 text-white" : "bg-slate-100 text-slate-600"}`}>{index + 1}</span>
+            {item.title}
+          </Link>)}
         </nav>
         {!loading && !!events.length && <div className="mx-3 mt-3 border-t border-slate-100 pt-3 text-xs text-slate-500">{tables.length} tables mapped <span aria-hidden="true">·</span> {teams.length} teams</div>}
         {loading && <div aria-hidden="true" className="mx-3 mt-3 grid gap-2 border-t border-slate-100 pt-3"><div className="h-3 w-28 animate-pulse rounded bg-slate-100"/><div className="h-3 w-20 animate-pulse rounded bg-slate-100"/></div>}
       </aside>
-      <div className="min-w-0">
+      <div key={step.path} className="setup-content min-w-0">
       {notice && <p className="mb-4 text-green-800" role="status">{notice}</p>}
       {loading ? <div aria-label="Loading event setup" aria-busy="true" className="grid gap-4">
           <div className="h-24 animate-pulse rounded-xl border border-slate-200 bg-white"/>
@@ -161,7 +171,9 @@ export default function Setup({ roster }: { roster: boolean }) {
           <button className="primary" onClick={() => open("event")}>Create event</button>
         </section> : <>
           {!editable && <p className="mb-4">This event is {current.status}. Setup is read-only.</p>}
-          {!roster ? <>
+          {step.pending ? <section className="p-5"><h2>{step.title}</h2><p>{step.pending}</p></section> :
+          step.path === "/judges" ? <Judges key={selected} base={base} buildings={buildings} hasMappedTables={tables.length > 0} editable={editable}/> :
+          step.path === "" ? <>
             <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
               <div><h2>Table map</h2>
                 <p>Table numbers are unique across the event. Moving a table keeps its team ID and assignment.</p>
@@ -197,10 +209,10 @@ export default function Setup({ roster }: { roster: boolean }) {
             })}
             <div className="flex flex-wrap items-center justify-between gap-3">
               <strong>{tables.length} tables mapped · {available.length} available</strong>
-              {!!tables.length && <Link className="primary rounded-lg px-5 py-3 font-semibold" href="/admin/setup/teams">Continue to teams →</Link>}
+              {!!tables.length && <Link className="primary rounded-lg px-5 py-3 font-semibold" href="/admin/setup/judges" scroll={false}>Continue to judges →</Link>}
             </div>
           </> : <>
-          <p className="mb-4">{available.length} of {tables.length} tables available · <Link className="underline" href="/admin/setup">Edit table map</Link></p>
+          <p className="mb-4">{available.length} of {tables.length} tables available · <Link className="underline" href="/admin/setup" scroll={false}>Edit table map</Link></p>
           <Roster key={selected} base={base} teams={teams} tables={tables} editable={editable}
             rooms={rooms} buildingName={buildingName} onRegister={() => open("team")}
             onSaved={message => { setNotice(message); void load(selected); }}/>

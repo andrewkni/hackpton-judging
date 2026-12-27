@@ -31,3 +31,39 @@ input.table-cell-input[aria-invalid="true"] { border-color: #c62c32; color: #991
 .roster-table th, .roster-table td { padding: 12px 14px; white-space: normal; }
 .roster-table .table-project { overflow-wrap: anywhere; }
 .roster-table button.trash { width: 36px; padding: 6px; }
+
+html:has(.setup-workspace) { scrollbar-gutter: stable; }
+
+@media (min-width: 64rem) and (min-height: 44rem) {
+  html:has(.setup-workspace) { overflow: hidden; scrollbar-gutter: auto; }
+
+  .setup-workspace {
+    /* The shared header is 4.5rem tall plus its bottom border. */
+    height: calc(100dvh - 4.5rem - 1px);
+    display: flex;
+    flex-direction: column;
+    padding-block: 16px;
+  }
+
+  .setup-workspace .setup-heading { flex: none; margin-bottom: 16px; padding-bottom: 12px; }
+  .setup-workspace > .setup-columns { flex: 1; min-height: 0; grid-template-rows: minmax(0, 1fr); }
+  .setup-workspace aside { position: static; max-height: 100%; overflow-y: auto; }
+  .setup-content { min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; scrollbar-gutter: stable; }
+  .judge-workspace .setup-content { display: flex; flex-direction: column; }
+  .judge-panel { display: flex; flex-direction: column; min-height: 0; flex: 1; overflow: visible; }
+  .judge-panel > :first-child { flex: none; }
+  .judge-roster {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    scrollbar-gutter: stable;
+    contain: paint;
+    background: white;
+    border-radius: 0 0 13px 13px;
+  }
+  .judge-roster-heading { flex: none; overflow: hidden; scrollbar-gutter: stable; }
+  .judge-row { padding-block: 5px; }
+  .judge-row :is(input:not([type="checkbox"]), select) { min-height: 34px; padding: 5px 9px; font-size: 14px; }
+  .judge-row label:has(input[type="checkbox"]) { min-height: 34px; }
+}
