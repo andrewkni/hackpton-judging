@@ -1,11 +1,11 @@
 @import "tailwindcss";
 
-body { background: #f6f7f9; color: #192333; font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+body { background-color: #f6f7f9; background-image: radial-gradient(rgba(73,85,105,.22) 1px, transparent 1px); background-size: 20px 20px; background-position: 0 16px; color: #192333; font: 15px/1.5 "Inter Variable", Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
 .wrap { width: min(1100px, 92%); margin: auto; }
 header { background: white; border-bottom: 1px solid #dee3e9; }
 section, dialog { background: white; border: 1px solid #dfe4ea; border-radius: 14px; box-shadow: 0 2px 4px #19233304; }
 section { overflow: hidden; }
-h1 { font-size: clamp(30px,4vw,38px); font-weight: 700; letter-spacing: -.045em; }
+h1 { font-size: clamp(30px,4vw,38px); font-weight: 650; letter-spacing: -.03em; }
 h2 { font-size: 19px; font-weight: 650; letter-spacing: -.025em; }
 p, small { color: #59667a; font-size: 14px; }
 button, input, select, textarea { border: 1px solid #ced5df; border-radius: 8px; padding: 10px 14px; background: white; min-height: 44px; max-width: 100%; }
@@ -27,3 +27,7 @@ button.trash:hover, button.trash:focus-visible { background: #fef2f2; color: #b9
 button.auto-assign:disabled { background: #e5e7eb; color: #596273; border-color: #d5dae0; opacity: 1; pointer-events: none; }
 input.table-cell-input { width: 6rem; min-height: 36px; padding: 6px 10px; font-variant-numeric: tabular-nums; }
 input.table-cell-input[aria-invalid="true"] { border-color: #c62c32; color: #991b1b; }
+.roster-table { table-layout: fixed; }
+.roster-table th, .roster-table td { padding: 12px 14px; white-space: normal; }
+.roster-table .table-project { overflow-wrap: anywhere; }
+.roster-table button.trash { width: 36px; padding: 6px; }

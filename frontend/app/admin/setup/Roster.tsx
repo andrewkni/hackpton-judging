@@ -132,7 +132,8 @@ export default function Roster({base, teams, tables, rooms, editable, buildingNa
         </div>
       </div>}
       {error && <p role="alert" className="p-4 text-red-800">{error}</p>}
-      {visible.length ? <div className="max-h-[65vh] overflow-auto"><table className="w-full">
+      {visible.length ? <div className="max-h-[65vh] overflow-y-auto overflow-x-hidden"><table className="roster-table w-full">
+        <colgroup><col style={{width:"13%"}}/><col style={{width:editable?"47%":"51%"}}/><col style={{width:"17%"}}/><col style={{width:"13%"}}/>{editable && <col style={{width:"10%"}}/>}</colgroup>
         <thead className="sticky top-0 z-1"><tr>{["Table","Project","Building","Room",...(editable ? ["\u200b"] : [])].map(h=><th key={h}>{h}</th>)}</tr></thead>
         <tbody>{visible.map(({team:t, text, room, building, issue}) => <tr key={t.id} className={issue ? "bg-red-50" : edits[t.id] ? "bg-orange-50" : ""}>
           <td>{editable && !preview ? <input className="table-cell-input" inputMode="numeric" placeholder={assigning ? "Auto" : "—"}
@@ -149,14 +150,14 @@ export default function Roster({base, teams, tables, rooms, editable, buildingNa
             {preview && draft[t.id] && <small className="ml-2 text-orange-800">Override</small>}
             {issue && <p className="text-red-800">{issue}</p>}
           </td>
-          <td className="font-semibold">{t.devpost_url ?
+          <td className="table-project font-semibold">{t.devpost_url ?
             <a className="underline" href={t.devpost_url} target="_blank" rel="noreferrer">{t.project_name}</a> : t.project_name}
             {t.main_track && <p>{t.main_track}</p>}
             {!!t.sponsors.length && <details className="font-normal"><summary>{t.sponsors.length} sponsor entries</summary>
               {t.sponsors.map(s => <p key={s}>{s}</p>)}</details>}
           </td>
           <td>{building ?? "—"}</td><td>{room?.name ?? "—"}</td>
-          {editable && <td className="text-right"><button type="button" className="px-2 py-1 text-sm text-red-700" aria-label={`Delete ${t.project_name}`} title="Delete team" disabled={busy || assigning || !!preview || changes > 0} onClick={()=>deleteTeam(t)}>Delete</button></td>}
+          {editable && <td className="text-right"><button type="button" className="trash" aria-label={`Delete ${t.project_name}`} title="Delete team" disabled={busy || assigning || !!preview || changes > 0} onClick={()=>deleteTeam(t)}><svg aria-hidden="true" viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="M3.5 5.5h13M7 5.5V3.7h6v1.8m2 0-.7 11H5.7L5 5.5m3.2 3v5m3.6-5v5" strokeLinecap="round" strokeLinejoin="round"/></svg></button></td>}
         </tr>)}</tbody>
       </table></div> : <p className="px-5 pb-6">{search ? "No matching teams." : "No teams registered yet."}</p>}
     </section>

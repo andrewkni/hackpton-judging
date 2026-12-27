@@ -106,18 +106,22 @@ export default function Setup({ roster }: { roster: boolean }) {
   const occupied = new Set(teams.map(t=>t.table_number));
   const available = tables.filter(t=>!occupied.has(t.table_number));
   return <>
-    <header><div className="wrap flex h-18 items-center justify-between gap-3">
+    <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
+      <img src="/images/hackprinceton-sticker.png" alt="" className="absolute right-4 top-24 hidden w-40 rotate-6 opacity-[0.13] md:block xl:right-8 xl:top-28 xl:w-52"/>
+      <img src="/images/skateboard.png" alt="" className="absolute bottom-5 left-5 hidden h-40 w-60 -rotate-6 object-cover opacity-25 [object-position:center_50%] md:block xl:bottom-8 xl:left-8 xl:h-48 xl:w-72"/>
+      <img src="/images/coffeetiger.png" alt="" className="absolute bottom-5 right-5 hidden w-40 rotate-3 opacity-[0.16] md:block xl:bottom-8 xl:right-8 xl:w-52"/>
+    </div>
+    <header className="sticky top-0 z-20"><div className="wrap flex h-18 items-center justify-between gap-3">
       <div className="flex items-center gap-2 text-xl font-bold tracking-tight">
-        <svg width="32" height="36" viewBox="0 0 36 40" aria-hidden="true">
-          <path fill="#ff802e" d="M1 2H35V19Q35 31 18 39Q1 31 1 19Z"/>
-          <path fill="#192333" d="M1 2H10L1 12M16 2H25L1 26V16M31 2H35V8L10 34L5 29M35 14V23L19 39L13 36"/>
-        </svg>HackPrinceton
+        <img src="/images/hackprinceton-logo.png" width="40" height="40" alt="HackPrinceton logo" className="h-10 w-10 shrink-0 object-contain"/>HackPrinceton Judging
       </div>
       <small>Organizer</small>
     </div></header>
-    <main className="wrap py-9">
-      <div className="mb-7 flex flex-wrap items-center justify-between gap-3">
-        <h1>Event setup</h1>
+    <main className="wrap relative z-10 py-7">
+      <div className="mb-7 flex flex-wrap items-end justify-between gap-4 border-b border-slate-200 pb-5">
+        <div><p className="mb-1 text-xs font-semibold uppercase tracking-wider text-slate-500">Organizer workspace</p>
+          <h1>{loading ? <span aria-hidden="true" className="inline-block h-10 w-52 animate-pulse rounded bg-slate-200 align-middle"/> : current?.name ?? "Event setup"}</h1>
+          {loading ? <span aria-hidden="true" className="mt-2 inline-block h-4 w-36 animate-pulse rounded bg-slate-100"/> : current && <p className="mt-1">Event setup <span className="mx-1">·</span><span className="capitalize">{current.status}</span></p>}</div>
         {!!events.length && <div className="flex flex-wrap gap-2">
           <select aria-label="Current event" value={selected} disabled={loading}
             onChange={e => { setNotice(""); void load(e.target.value); }}>
@@ -126,12 +130,29 @@ export default function Setup({ roster }: { roster: boolean }) {
           <button onClick={() => open("event")}>+ New event</button>
         </div>}
       </div>
-      <nav className="mb-6 flex gap-6 border-b border-slate-200 font-semibold">
-        <Link className={"pb-3 "+(!roster ? "border-b-2 border-orange-500" : "text-slate-500")} href="/admin/setup">1. Venues &amp; tables</Link>
-        <Link className={"pb-3 "+(roster ? "border-b-2 border-orange-500" : "text-slate-500")} href="/admin/setup/teams">2. Teams &amp; Devpost</Link>
-      </nav>
+      <div className="grid gap-6 lg:grid-cols-[230px_minmax(0,1fr)] lg:gap-8">
+      <aside className="h-fit rounded-xl border border-slate-200 bg-white p-3 shadow-sm lg:sticky lg:top-5">
+        <p className="px-3 pb-2 pt-1 text-xs font-bold uppercase tracking-wider text-slate-500">Setup steps</p>
+        <nav aria-label="Event setup steps" className="grid gap-1 sm:grid-cols-2 lg:grid-cols-1">
+          <Link aria-current={!roster ? "step" : undefined} className={`group flex items-start gap-3 rounded-lg p-3 transition-colors ${!roster ? "bg-orange-50 text-slate-950" : "text-slate-600 hover:bg-slate-50"}`} href="/admin/setup">
+            <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-full text-sm font-bold ${!roster ? "bg-orange-500 text-white" : "bg-slate-100 text-slate-600"}`}>1</span>
+            <span><strong className="block text-sm">Venues &amp; tables</strong><small className="block text-xs">Map buildings, rooms and tables</small></span>
+          </Link>
+          <Link aria-current={roster ? "step" : undefined} className={`group flex items-start gap-3 rounded-lg p-3 transition-colors ${roster ? "bg-orange-50 text-slate-950" : "text-slate-600 hover:bg-slate-50"}`} href="/admin/setup/teams">
+            <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-full text-sm font-bold ${roster ? "bg-orange-500 text-white" : "bg-slate-100 text-slate-600"}`}>2</span>
+            <span><strong className="block text-sm">Teams &amp; Devpost</strong><small className="block text-xs">Import projects and assign tables</small></span>
+          </Link>
+        </nav>
+        {!loading && !!events.length && <div className="mx-3 mt-3 border-t border-slate-100 pt-3 text-xs text-slate-500">{tables.length} tables mapped <span aria-hidden="true">·</span> {teams.length} teams</div>}
+        {loading && <div aria-hidden="true" className="mx-3 mt-3 grid gap-2 border-t border-slate-100 pt-3"><div className="h-3 w-28 animate-pulse rounded bg-slate-100"/><div className="h-3 w-20 animate-pulse rounded bg-slate-100"/></div>}
+      </aside>
+      <div className="min-w-0">
       {notice && <p className="mb-4 text-green-800" role="status">{notice}</p>}
-      {loading ? <p>Loading event setup…</p> : error ?
+      {loading ? <div aria-label="Loading event setup" aria-busy="true" className="grid gap-4">
+          <div className="h-24 animate-pulse rounded-xl border border-slate-200 bg-white"/>
+          <div className="h-40 animate-pulse rounded-xl border border-slate-200 bg-white"/>
+          <div className="h-40 animate-pulse rounded-xl border border-slate-200 bg-white"/>
+        </div> : error ?
         <section className="grid justify-items-start gap-3 p-6"><p role="alert">{error}</p>
           <button onClick={() => load()}>Retry</button></section> :
         !current ? <section className="grid justify-items-center gap-4 px-5 py-16 text-center">
@@ -185,6 +206,8 @@ export default function Setup({ roster }: { roster: boolean }) {
             onSaved={message => { setNotice(message); void load(selected); }}/>
           </>}
         </>}
+      </div>
+      </div>
     </main>
     <dialog ref={dialog} aria-labelledby="form-title" onCancel={e => { if (saving) e.preventDefault(); }}>
       <form key={action + building} className="grid gap-4" onSubmit={save}>
