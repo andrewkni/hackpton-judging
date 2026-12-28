@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { api } from "../../../lib/api";
 import { judgeStatus } from "../../judge/live-status";
 import Readiness from "./Readiness";
+import OrganizerJudgeView from "./OrganizerJudgeView";
 
 type Batch = { id: string; assigned_at: string; resolved: number; size: number };
 type Judge = {
@@ -14,7 +15,7 @@ type Team = {
 };
 type Dashboard = { event_status: string; server_time: string; judges: Judge[]; teams: Team[] };
 type BatchEntry = { id: string; judge_name: string; assigned_at: string; ended_at: string | null;
-  state: "active" | "submitted" | "abandoned"; notes: string };
+  state: "active" | "submitted" | "abandoned"; notes: string; organizer_entered: boolean };
 const tabs = { summary: "Summary", judges: "Judges", teams: "Teams", log: "Batch log" } as const;
 const batchState = { active: "In progress", submitted: "Submitted", abandoned: "Abandoned" };
 
@@ -52,6 +53,7 @@ export default function LiveDashboard({ base, eventStatus, onStarted }: {
   const [clock, setClock] = useState(0);
   const [offset, setOffset] = useState(0);
   const [readinessRevision, setReadinessRevision] = useState(0);
+  const [viewingJudge, setViewingJudge] = useState<Judge>();
 
   useEffect(() => {
     if (pending) return;
@@ -210,6 +212,8 @@ export default function LiveDashboard({ base, eventStatus, onStarted }: {
                         void update(judge.id, "/judges/" + judge.id + "/abandon", { batch_id: judge.batch.id });
                       }
                     }}>Abandon batch</button>}
+                  {status === "live" && <button type="button" disabled={!!pending}
+                    onClick={() => setViewingJudge(judge)}>View as judge</button>}
                 </div>}
               </Cell>
             </tr>)}
@@ -278,7 +282,7 @@ export default function LiveDashboard({ base, eventStatus, onStarted }: {
             {batches.map(entry => <li key={entry.id} className="rounded-lg border border-slate-200 p-3">
               <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
                 <strong>{entry.judge_name}</strong>
-                <span className="text-sm text-slate-600">{batchState[entry.state]} · <time dateTime={entry.assigned_at}>
+                <span className="text-sm text-slate-600">{batchState[entry.state]}{entry.organizer_entered ? " · Organizer assisted" : ""} · <time dateTime={entry.assigned_at}>
                   {new Date(entry.assigned_at).toLocaleString()}
                 </time></span>
               </div>
@@ -289,5 +293,8 @@ export default function LiveDashboard({ base, eventStatus, onStarted }: {
         {((tab === "judges" && !judges.length) || (tab === "teams" && !teams.length)) && <p>No {tab} to show.</p>}
       </>}
     </section>
+    {viewingJudge && <OrganizerJudgeView key={viewingJudge.id} base={base} judgeId={viewingJudge.id}
+      judgeName={viewingJudge.name} onClose={() => setViewingJudge(undefined)}
+      onUpdated={() => setRefresh(value => value + 1)}/>}
   </div>;
 }

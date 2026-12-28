@@ -7,6 +7,7 @@ type TeamResult = {
   id: string;
   name: string;
   main_track: string | null;
+  table: number | null;
   status: string;
   submitted: number;
   points: number;
@@ -82,9 +83,10 @@ export default function FinalistSelection({ base }: { base: string }) {
         <p className="text-sm">Incomplete teams are highlighted. Their projected score is current points per completed review × 3; no reviews projects to 0.</p>
         <div className="min-w-0 overflow-x-auto">
           <table className="w-full table-fixed" aria-label={`${track} finalist standings`}>
-            <colgroup><col style={{ width: "58%" }}/><col style={{ width: "20%" }}/><col style={{ width: "22%" }}/></colgroup>
+            <colgroup><col style={{ width: "50%" }}/><col style={{ width: "14%" }}/><col style={{ width: "16%" }}/><col style={{ width: "20%" }}/></colgroup>
             <thead><tr>
               <th scope="col" className="whitespace-normal!">Project</th>
+              <th scope="col" className="whitespace-normal!">Table</th>
               <th scope="col" className="whitespace-normal!">Reviews</th>
               <th scope="col" className="whitespace-normal!">Points</th>
             </tr></thead>
@@ -96,6 +98,7 @@ export default function FinalistSelection({ base }: { base: string }) {
                     Incomplete
                   </span>}
                 </td>
+                <td>{team.table ?? "Unassigned"}</td>
                 <td>{team.reviews} / 3</td>
                 <td>
                   <strong>{formatScore(team.score)}</strong>
