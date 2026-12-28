@@ -16,10 +16,12 @@ class Event(Base):
     )
     status: Mapped[str] = mapped_column(server_default="setup")
     max_batches_per_judge: Mapped[int] = mapped_column(server_default="5")
+    target_reviews_per_team: Mapped[int] = mapped_column(server_default="4")
 
     __table_args__ = (
         CheckConstraint("status IN ('setup', 'live', 'closed')"),
         CheckConstraint("max_batches_per_judge > 0"),
+        CheckConstraint("target_reviews_per_team > 0", name="review_target"),
     )
 
 

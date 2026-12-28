@@ -91,7 +91,7 @@ export default function PracticeRound({ base, buildings }: { base: string; build
           </li>;
         })}
       </ul>
-      {!round.judges.length && <p className="mt-3">Add judges in Step 2 to get started.</p>}
+      {!round.judges.length && <p className="mt-3">Add judges in Step 3 to get started.</p>}
     </>}
   </section>;
 }

@@ -19,11 +19,11 @@ Restore any active batch first during live judging. Track building coverage inde
 | --- | --- |
 | Temporary waiting | Fewer than five eligible now, but temporary holds could clear to allow five. Retry every five seconds and on browser return. |
 | Permanently insufficient for this judge | Even after temporary holds clear, fewer than five eligible teams remain for this judge while uncovered work exists. Stop polling and alert an organizer. |
-| Workload limit reached | Stop allocating to this judge until an organizer raises the limit. Five batches by default is available capacity, never a quota. |
+| Workload limit reached | Stop allocating to this judge until an organizer raises the limit. The default limit is five submitted batches per judge. |
 | Pending evaluations | Evaluated but unsubmitted presentations consume capacity without scoring. If all remaining reviews are pending, show awaiting submissions and issue no new work. |
 | Building complete | Every active team in this building has three submitted reviews. Stop allocating regardless of unused judge capacity. |
 
-For every automatic, manual and final assignment, recheck under lock that each team's submitted plus pending count is below three. Never fill gaps with teams at capacity.
+For every automatic, manual and final assignment, recheck under lock that each team's submitted plus pending count is below the event target. Never fill gaps with teams at capacity.
 
 ## Proposed layout
 
@@ -82,7 +82,7 @@ Keep the judge workflow single-column with large controls. Keep organizer action
 
 ## Transaction rules
 
-Lock the event row first for every eligibility or assignment mutation. Recheck permissions and state under lock. Use partial unique indexes for one active batch per judge, one reservation per team, unique completed judge/team visits and distinct ranks per batch. Enforce the three-review limit with a transactionally guarded capacity check and database backstop. Store idempotency keys scoped to actor and operation. Reject stale versions with the latest state. Commit or roll back on every path.
+Lock the event row first for every eligibility or assignment mutation. Recheck permissions and state under lock. Use partial unique indexes for one active batch per judge, one reservation per team, unique completed judge/team visits and distinct ranks per batch. Enforce the event review limit with a transactionally guarded capacity check and database backstop. Store idempotency keys scoped to actor and operation. Reject stale versions with the latest state. Commit or roll back on every path.
 
 | Action | Reservation | Coverage and score |
 | --- | --- | --- |

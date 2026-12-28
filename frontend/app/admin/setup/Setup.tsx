@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
+import HackathonSettings from "./HackathonSettings";
 import Judges from "./Judges";
 import PracticeRound from "./PracticeRound";
 import LiveDashboard from "./LiveDashboard";
@@ -15,7 +16,8 @@ const actions = { event: "Create event", building: "Add building", room: "Add ro
 type Action = keyof typeof actions;
 
 const steps = [
-  { path: "", title: "Venues & tables" },
+  { path: "", title: "Hackathon settings" },
+  { path: "/venues", title: "Venues & tables" },
   { path: "/judges", title: "Judges & check-in" },
   { path: "/teams", title: "Teams & Devpost" },
   { path: "/practice", title: "Practice round" },
@@ -138,11 +140,11 @@ export default function Setup({ pathname, signOut }: {
     </div></header>
     <main className={`setup-workspace wrap relative z-10 py-7 ${step.path === "/judges" ? "judge-workspace" : ""}`}>
       <div className="setup-heading mb-7 flex flex-wrap items-end justify-between gap-4 border-b border-slate-200 pb-5">
-        <div><p className="mb-1 text-xs font-semibold uppercase tracking-wider text-slate-500">Organizer workspace</p>
+        <div className="min-w-0 wrap-anywhere"><p className="mb-1 text-xs font-semibold uppercase tracking-wider text-slate-500">Organizer workspace</p>
           <h1>{loading ? <span aria-hidden="true" className="inline-block h-10 w-52 animate-pulse rounded bg-slate-200 align-middle"/> : current?.name ?? "Event setup"}</h1>
           {loading ? <span aria-hidden="true" className="mt-2 inline-block h-4 w-36 animate-pulse rounded bg-slate-100"/> : current && <p className="mt-1">Event setup <span className="mx-1">·</span><span className="capitalize">{current.status}</span></p>}</div>
-        {!!events.length && <div className="flex flex-wrap gap-2">
-          <select aria-label="Current event" value={selected} disabled={loading}
+        {!!events.length && <div className="flex max-w-full flex-wrap gap-2">
+          <select className="sm:max-w-64!" aria-label="Current event" value={selected} disabled={loading}
             onChange={e => { setNotice(""); void load(e.target.value); }}>
             {events.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
           </select>
@@ -155,7 +157,7 @@ export default function Setup({ pathname, signOut }: {
         <nav aria-label="Event setup steps" className="grid gap-1 sm:grid-cols-2 lg:grid-cols-1">
           {steps.map((item, index) => <Link key={item.path} href={setupPath + item.path} scroll={false}
             aria-current={step === item ? "step" : undefined}
-            className={`flex items-center gap-3 rounded-lg p-3 text-sm font-semibold ${step === item ? "bg-orange-50 text-slate-950" : "text-slate-600 hover:bg-slate-50"}`}>
+            className={`flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-semibold ${step === item ? "bg-orange-50 text-slate-950" : "text-slate-600 hover:bg-slate-50"}`}>
             <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-full ${step === item ? "bg-orange-500 text-white" : "bg-slate-100 text-slate-600"}`}>{index + 1}</span>
             {item.path === "/live" && current?.status === "closed" ? "Judging closed" : item.title}
           </Link>)}
@@ -178,7 +180,7 @@ export default function Setup({ pathname, signOut }: {
           <button className="primary" onClick={() => open("event")}>Create event</button>
         </section> : <>
           {current.status === "closed" && step.path !== "/live" && <p className="mb-4">Judging is closed. Setup is read-only.</p>}
-          {live && ["", "/teams", "/judges"].includes(step.path) && <p className="mb-4">
+          {live && ["/venues", "/teams", "/judges"].includes(step.path) && <p className="mb-4">
             {step.path === "/judges"
               ? "Live judging · Assign a building and issue a code before check-in. Finish active batches before moving or checking out judges."
               : "Live judging · Only tables and teams outside active batches can move."}
@@ -192,7 +194,9 @@ export default function Setup({ pathname, signOut }: {
           step.path === "/judges" ? <Judges key={selected} base={base} eventId={current.join_code}
             buildings={buildings} hasMappedTables={tables.length > 0} editable={editable}
             live={live}/> :
-          step.path === "" ? <>
+          step.path === "" ? <HackathonSettings key={selected} event={current}
+            onSaved={updated => setEvents(previous => previous.map(event => event.id === updated.id ? updated : event))}/> :
+          step.path === "/venues" ? <>
             <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
               <div><h2>Table map</h2>
                 <p>Table numbers are unique across the event. Moving a table keeps its team ID and assignment.</p>
@@ -231,7 +235,7 @@ export default function Setup({ pathname, signOut }: {
               {!!tables.length && <Link className="primary rounded-lg px-5 py-3 font-semibold" href="/admin/setup/judges" scroll={false}>Continue to judges →</Link>}
             </div>
           </> : <>
-          <p className="mb-4">{available.length} of {tables.length} tables available · <Link className="underline" href="/admin/setup" scroll={false}>Edit table map</Link></p>
+          <p className="mb-4">{available.length} of {tables.length} tables available · <Link className="underline" href="/admin/setup/venues" scroll={false}>Edit table map</Link></p>
           <Roster key={selected} base={base} teams={teams} tables={tables} editable={editable} live={live}
             rooms={rooms} buildingName={buildingName} onRegister={() => open("team")}
             onSaved={message => { setNotice(message); void load(selected); }}/>

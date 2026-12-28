@@ -1,7 +1,7 @@
 from typing import Annotated
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 
@@ -11,11 +11,17 @@ class NamedInput(BaseModel):
     name: Name
 
 
+class EventSettings(NamedInput):
+    target_reviews_per_team: int | None = Field(default=None, strict=True, gt=0, le=2147483647)
+    max_batches_per_judge: int = Field(strict=True, gt=0, le=2147483647)
+
+
 class EventResponse(NamedInput):
     id: UUID
     join_code: str
     status: str
     max_batches_per_judge: int
+    target_reviews_per_team: int
 
 
 class BuildingResponse(NamedInput):

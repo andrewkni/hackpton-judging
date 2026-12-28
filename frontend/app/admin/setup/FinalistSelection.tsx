@@ -13,7 +13,7 @@ type TeamResult = {
   submitted: number;
   points: number;
 };
-type Dashboard = { teams: TeamResult[] };
+type Dashboard = { target_reviews_per_team: number; teams: TeamResult[] };
 export default function FinalistSelection({ base }: { base: string }) {
   const [dashboard, setDashboard] = useState<Dashboard>();
   const [selectedTrack, setSelectedTrack] = useState<string>();
@@ -48,7 +48,8 @@ export default function FinalistSelection({ base }: { base: string }) {
     .sort((left, right) => Number(!left) - Number(!right) || left.localeCompare(right));
   const track = selectedTrack !== undefined && tracks.includes(selectedTrack) ? selectedTrack : tracks[0] ?? "";
   const rows = rankTeams(teams.filter(team => (team.main_track?.trim() ?? "") === track));
-  const complete = rows.filter(team => team.submitted >= 3).length;
+  const target = dashboard?.target_reviews_per_team ?? 0;
+  const complete = rows.filter(team => team.submitted >= target).length;
 
   return <section className="grid min-w-0 gap-3 p-4">
     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -67,7 +68,7 @@ export default function FinalistSelection({ base }: { base: string }) {
             aria-selected={track === category} onClick={() => setSelectedTrack(category)}
             className={track === category ? "primary" : ""}>{category || "No track assigned"}</button>)}
         </div>
-        <p className="text-sm">{complete} of {rows.length} teams have all 3 reviews. Teams without reviews appear last.</p>
+        <p className="text-sm">{complete} of {rows.length} teams met the review target. Teams without reviews appear last.</p>
         <div className="min-w-0 overflow-x-auto">
           <table className="w-full table-fixed" aria-label={`${track || "No track assigned"} finalist standings`}>
             <colgroup><col style={{ width: "50%" }}/><col style={{ width: "14%" }}/><col style={{ width: "16%" }}/><col style={{ width: "20%" }}/></colgroup>
@@ -78,15 +79,15 @@ export default function FinalistSelection({ base }: { base: string }) {
               <th scope="col" className="whitespace-normal!">Avg. points</th>
             </tr></thead>
             <tbody>
-              {rows.map(team => <tr key={team.id} className={team.submitted >= 3 ? "" : "bg-amber-50"}>
+              {rows.map(team => <tr key={team.id} className={team.submitted >= target ? "" : "bg-amber-50"}>
                 <td style={{ whiteSpace: "normal", overflowWrap: "anywhere" }}>
                   <strong>{team.name}</strong>
-                  {team.submitted < 3 && <span className="ml-2 inline-block rounded-full bg-amber-200 px-2 py-0.5 text-xs font-semibold text-amber-950">
+                  {team.submitted < target && <span className="ml-2 inline-block rounded-full bg-amber-200 px-2 py-0.5 text-xs font-semibold text-amber-950">
                     Incomplete
                   </span>}
                 </td>
                 <td>{team.table ?? "Unassigned"}</td>
-                <td>{team.submitted} / 3</td>
+                <td>{team.submitted} / {target}</td>
                 <td><strong>{team.average === null ? "—" : team.average.toFixed(2)}</strong></td>
               </tr>)}
             </tbody>

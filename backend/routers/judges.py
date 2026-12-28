@@ -233,7 +233,7 @@ def assign_buildings(event_id: UUID, session: Session = Depends(get_session)):
             .group_by(Room.building_id)
         ).all()
         if not table_counts:
-            raise HTTPException(409, "Map tables in step 1 before assigning buildings.")
+            raise HTTPException(409, "Map tables in step 2 before assigning buildings.")
 
         roster = list_roster(session, event_id)
         checked_in = [judge for judge in roster if judge.checked_in]

@@ -65,8 +65,8 @@ def test_full_event(rehearsal):
     result = r.owner.get(live + "/dashboard").json()
     teams = result["teams"]
     assert len(teams) == 331
-    assert all(t["submitted"] <= 3 and not t["pending"] for t in teams)
-    assert sum(t["submitted"] for t in teams) == batches * 5 == 990
+    assert all(t["submitted"] <= 4 and not t["pending"] for t in teams)
+    assert sum(t["submitted"] for t in teams) == batches * 5 == 1320
     assert sum(t["points"] for t in teams) == batches * 6
     assert sum(j["completed_batches"] for j in result["judges"]) == batches
-    print("Teams short of three reviews:", sum(t["submitted"] < 3 for t in teams))
+    print("Teams short of four reviews:", sum(t["submitted"] < 4 for t in teams))

@@ -16,13 +16,12 @@ from models.judge import Judge
 from models.practice import PracticeAttempt, PracticeRound
 from models.team import Team
 from models.venue import Building, Event, Room, VenueTable
+from routers.practice import BATCH_SIZE
 from routers.judge_access import code_cipher, has_usable_code
 from routers.venues import require_event
 
 router = APIRouter(prefix="/api/events/{event_id}", dependencies=[Depends(require_organizer)],
                    tags=["Judging readiness"])
-STANDARD_BATCH_SIZE = 5
-REVIEWS_PER_TEAM = 3
 
 
 class Issue(BaseModel):
@@ -58,30 +57,30 @@ class Readiness(BaseModel):
     warnings: list[Issue]
 
 
-def building_issues(building: BuildingReadiness, blockers: list[Issue], warnings: list[Issue]):
+def building_issues(event: Event, building: BuildingReadiness, blockers: list[Issue], warnings: list[Issue]):
     if not building.active_teams:
         return
     if not building.checked_in_judges:
         blockers.append(Issue(code="building_unstaffed", section="judges", building_id=building.id,
                               message=f"{building.name} needs a checked-in judge assigned to it."))
-    if building.active_teams < STANDARD_BATCH_SIZE:
+    if building.active_teams < BATCH_SIZE:
         blockers.append(Issue(
             code="building_short_batch", section="teams", building_id=building.id,
-            message=f"{building.name} has {building.active_teams} of the {STANDARD_BATCH_SIZE} active teams "
+            message=f"{building.name} has {building.active_teams} of the {BATCH_SIZE} active teams "
                     "needed for a standard batch.",
         ))
-    remainder = building.required_reviews % STANDARD_BATCH_SIZE
-    if building.active_teams >= STANDARD_BATCH_SIZE and remainder:
+    remainder = building.required_reviews % BATCH_SIZE
+    if building.active_teams >= BATCH_SIZE and remainder:
         warnings.append(Issue(
             code="building_partial_batch", section="teams", building_id=building.id,
             message=f"{building.name} needs {building.required_reviews} reviews. With full attendance, "
-                    f"batches of {STANDARD_BATCH_SIZE} leave at least {remainder} reviews unassigned. "
+                    f"batches of {BATCH_SIZE} leave at least {remainder} reviews unassigned. "
                     "Plan a manual review of incomplete teams before choosing finalists.",
         ))
-    if 0 < building.checked_in_judges < REVIEWS_PER_TEAM:
+    if 0 < building.checked_in_judges < event.target_reviews_per_team:
         warnings.append(Issue(
             code="building_few_judges", section="judges", building_id=building.id,
-            message=f"{building.name} needs at least three different judges for every team to get three reviews.",
+            message=f"{building.name} needs at least {event.target_reviews_per_team} different judges to meet the review target.",
         ))
     if 0 < building.available_review_slots < building.required_reviews:
         warnings.append(Issue(
@@ -135,8 +134,8 @@ def readiness_report(session: Session, event: Event):
         BuildingReadiness(
             id=building.id, name=building.name, active_teams=team_counts.get(building.id, 0),
             checked_in_judges=staffing[building.id],
-            available_review_slots=staffing[building.id] * event.max_batches_per_judge * STANDARD_BATCH_SIZE,
-            required_reviews=team_counts.get(building.id, 0) * REVIEWS_PER_TEAM,
+            available_review_slots=staffing[building.id] * event.max_batches_per_judge * BATCH_SIZE,
+            required_reviews=team_counts.get(building.id, 0) * event.target_reviews_per_team,
         )
         for building in session.scalars(select(Building).where(Building.event_id == event.id)
                                         .order_by(Building.name, Building.id))
@@ -168,7 +167,7 @@ def readiness_report(session: Session, event: Event):
             blockers.append(Issue(code="practice_open", section="practice",
                                   message="Close the practice round before live judging."))
         for building in buildings:
-            building_issues(building, blockers, warnings)
+            building_issues(event, building, blockers, warnings)
 
     return Readiness(
         event_status=event.status, ready=event.status == "setup" and not blockers,

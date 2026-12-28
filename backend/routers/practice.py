@@ -18,6 +18,8 @@ from routers.judge_access import judge_session
 
 router = APIRouter(prefix="/api/events/{event_id}/practice", tags=["Practice"])
 BATCH_SIZE = 5
+# Previously issued batches may have a different size. Writes check the saved project count.
+MAX_BATCH_SIZE = 20
 SAMPLE_NAMES = ("Campus Compass", "Study Buddy", "Rain Check", "Food Loop", "Quiet Hours")
 
 
@@ -27,8 +29,8 @@ class RoundSetting(BaseModel):
 
 class Progress(BaseModel):
     version: int = Field(ge=0)
-    outcomes: list[Literal["evaluated", "absent"] | None] = Field(min_length=BATCH_SIZE, max_length=BATCH_SIZE)
-    ranking: list[Annotated[int, Field(strict=True, ge=1, le=BATCH_SIZE)]] = Field(max_length=3)
+    outcomes: list[Literal["evaluated", "absent"] | None] = Field(min_length=3, max_length=MAX_BATCH_SIZE)
+    ranking: list[Annotated[int, Field(strict=True, ge=1, le=MAX_BATCH_SIZE)]] = Field(max_length=3)
 
 
 def round_status(session: Session, event: Event):
@@ -134,6 +136,8 @@ def write_progress(event_id: UUID, data: Progress, request: Request, session: Se
             raise HTTPException(409, "This batch is closed for edits.")
         if data.version != attempt.version:
             raise HTTPException(409, "Progress changed on another device. Reload the saved batch.")
+        if len(data.outcomes) != len(attempt.projects):
+            raise HTTPException(422, "Provide one outcome for each assigned project.")
         evaluated = {index for index, outcome in enumerate(data.outcomes, start=1) if outcome == "evaluated"}
         final_size = min(3, len(evaluated))
         if len(set(data.ranking)) != len(data.ranking) or set(data.ranking) - evaluated:

@@ -1,8 +1,8 @@
-# How the batch optimizer chooses five teams
+# How the batch optimizer chooses a batch
 
 When a judge requests a batch, the app prioritizes teams with fewer reviews. Among equally reviewed groups, it favors teams that have rarely been judged together. It then uses table numbers to estimate how far the judge will need to walk.
 
-The optimizer makes one decision at a time. It searches every five-team combination **within a shortlist of up to 20 eligible teams**. It does not plan the rest of the event or guarantee that every team will receive three reviews.
+The optimizer makes one decision at a time. It searches every five-team combination **within a shortlist of up to 20 eligible teams**. It does not plan the rest of the event or guarantee that every team will reach the review target.
 
 ## Follow a request from Python to C++
 
@@ -14,7 +14,7 @@ Python selects active teams in that building and excludes teams that:
 
 - The judge has already marked evaluated or absent.
 - Another batch currently holds for a visit.
-- Have all three review slots occupied.
+- Have all configured review slots occupied.
 
 Marking a team **Evaluated** releases the visit hold immediately. The review counts as pending until the judge submits the batch, so another judge can visit if a slot remains. Marking a team **Absent** keeps the hold until the batch ends and earns no review.
 

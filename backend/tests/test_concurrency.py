@@ -123,6 +123,7 @@ def test_two_devices_cannot_silently_submit_different_scores(live, rehearsal, is
 
 def test_pending_third_review_blocks_concurrent_assignments(rehearsal):
     r = rehearsal
+    r.set_review_target(3)
     base = r.base + "/live"
     clients = [r.judge(r.alice)] + [check_in(r, f"Judge {i}")[1] for i in range(2, 6)]
     assert r.issue(r.brad).is_success

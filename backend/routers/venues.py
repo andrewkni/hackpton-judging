@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from database import get_session
 from models.venue import Building, Event, Room, VenueTable
-from schemas.venue import BuildingResponse, EventResponse, NamedInput, RoomResponse, TableLocation, TableMove
+from schemas.venue import BuildingResponse, EventResponse, EventSettings, NamedInput, RoomResponse, TableLocation, TableMove
 
 router = APIRouter(prefix="/api/events", tags=["Event setup"])
 
@@ -53,6 +53,17 @@ def create_event(data: NamedInput, session: Session = Depends(get_session),
         session.add(event)
         session.flush()
         session.add(OrganizerEvent(event_id=event.id, organizer_id=access.account_id, owns_event=True))
+    return event
+
+
+@router.patch("/{event_id}/settings", response_model=EventResponse)
+def update_settings(event_id: UUID, data: EventSettings, session: Session = Depends(get_session)):
+    with session.begin():
+        event = require_event(session, event_id, editing=True, allow_live=True)
+        if data.target_reviews_per_team is not None:
+            event.target_reviews_per_team = data.target_reviews_per_team
+        event.name = data.name
+        event.max_batches_per_judge = data.max_batches_per_judge
     return event
 
 

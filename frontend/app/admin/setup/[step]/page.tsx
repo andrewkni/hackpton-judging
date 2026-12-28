@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 export const dynamicParams = false;
 
 export function generateStaticParams() {
-  return ["judges", "practice", "live", "finalists"].map(step => ({ step }));
+  return ["venues", "judges", "practice", "live", "finalists"].map(step => ({ step }));
 }
 
 export default async function Page({ params }: { params: Promise<{ step: string }> }) {

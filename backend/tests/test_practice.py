@@ -37,6 +37,12 @@ class Rehearsal:
     def practice(self):
         return self.base + "/practice"
 
+    def set_review_target(self, target):
+        result = self.owner.patch(self.base + "/settings", json={
+            "name": "Practice fixture", "max_batches_per_judge": 5, "target_reviews_per_team": target,
+        })
+        assert result.is_success, result.text
+
     def issue(self, judge_id):
         return self.owner.post(f"{self.base}/judges/{judge_id}/access-code")
 

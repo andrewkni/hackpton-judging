@@ -15,7 +15,7 @@ type Team = {
   id: string; name: string; building: string | null; table: number | null;
   status: string; availability: string; submitted: number; pending: number; points: number;
 };
-type Dashboard = { event_status: string; server_time: string; judges: Judge[]; teams: Team[] };
+type Dashboard = { target_reviews_per_team: number; event_status: string; server_time: string; judges: Judge[]; teams: Team[] };
 type BatchEntry = { id: string; judge_name: string; assigned_at: string; ended_at: string | null;
   edited: boolean; batch_number: number; projects: { name: string; table: number | null }[];
   state: "active" | "submitted" | "abandoned"; notes: string; organizer_entered: boolean };
@@ -147,16 +147,21 @@ export default function LiveDashboard({ base, eventName, eventStatus, onStatusCh
   const activeTeams = dashboard?.teams.filter(team => team.status === "active") ?? [];
   const submitted = activeTeams.reduce((sum, team) => sum + team.submitted, 0);
   const awaiting = activeTeams.reduce((sum, team) => sum + team.pending, 0);
-  const totalReviews = activeTeams.length * 3;
-  const reviewProgress = totalReviews ? Math.floor(submitted * 1000 / totalReviews) / 10 : 0;
+  const target = dashboard?.target_reviews_per_team ?? 0;
+  const totalReviews = activeTeams.length * target;
+  // Surplus reviews after a target change cannot make up for another team's shortfall.
+  const covered = activeTeams.reduce((sum, team) => sum + Math.min(team.submitted, target), 0);
+  const reviewProgress = totalReviews ? Math.floor(covered * 1000 / totalReviews) / 10 : 0;
+  const progressLabel = submitted === covered ? `${submitted} / ${totalReviews} reviews done`
+    : `${submitted} reviews submitted · ${totalReviews - covered} still needed`;
   const activeBatches = dashboard?.judges.filter(judge => judge.batch).length ?? 0;
-  const fullyReviewed = activeTeams.filter(team => team.submitted >= 3).length;
+  const fullyReviewed = activeTeams.filter(team => team.submitted >= target).length;
   const overallCompletion = activeTeams.length ? Math.round(fullyReviewed / activeTeams.length * 100) : 0;
   const buildingProgress = Array.from(activeTeams.reduce((groups, team) => {
     const name = team.building ?? "Unassigned";
     const group = groups.get(name) ?? { total: 0, completed: 0 };
     group.total += 1;
-    if (team.submitted >= 3) group.completed += 1;
+    if (team.submitted >= target) group.completed += 1;
     groups.set(name, group);
     return groups;
   }, new Map<string, { total: number; completed: number }>()).entries())
@@ -171,7 +176,7 @@ export default function LiveDashboard({ base, eventName, eventStatus, onStatusCh
         <div>
           <h2>{status === "setup" ? "Judging dashboard" : status === "closed" ? "Judging closed" : "Live judging"}</h2>
           {dashboard && status !== "setup" && <p>
-            {submitted} / {totalReviews} reviews done · {reviewProgress}% estimated · {awaiting} pending · {fullyReviewed} fully reviewed
+            {progressLabel} · {reviewProgress}% of target · {awaiting} pending · {fullyReviewed} fully reviewed
           </p>}
         </div>
         <div className="flex flex-wrap gap-2">
@@ -187,7 +192,7 @@ export default function LiveDashboard({ base, eventName, eventStatus, onStatusCh
         <h2 id="judging-confirmation">{canEdit ? "End" : "Reopen"} judging for {eventName}?</h2>
         {canEdit ? <>
           <ul className="my-4 grid gap-1 text-sm">
-            <li>{submitted} of {totalReviews} reviews submitted for active teams ({reviewProgress}%)</li>
+            <li>{progressLabel} for active teams ({reviewProgress}% of target)</li>
             <li>{fullyReviewed} fully reviewed · {activeTeams.length - fullyReviewed} incomplete</li>
             <li>{activeBatches} {activeBatches === 1 ? "batch" : "batches"} in progress</li>
           </ul>
@@ -278,7 +283,7 @@ export default function LiveDashboard({ base, eventName, eventStatus, onStatusCh
               <Cell><strong className="block min-w-0" style={{ whiteSpace: "normal", overflowWrap: "anywhere" }}>{team.name}</strong></Cell>
               <Cell label="Building">{team.building ?? "Unassigned"}</Cell>
               <Cell label="Table">{team.table ?? "—"}</Cell>
-              <Cell label="Submitted">{team.submitted} / 3</Cell>
+              <Cell label="Submitted">{team.submitted} / {target}</Cell>
               <Cell label="Pending">{team.pending}</Cell>
               <Cell label="Availability">{teamAvailability[team.availability]}</Cell>
               <Cell label="Points">{team.points}</Cell>

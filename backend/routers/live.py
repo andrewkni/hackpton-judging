@@ -18,8 +18,8 @@ from models.team import Team
 from models.venue import Building, Event
 from optimizer import Candidate, select_batch
 from routers.judge_access import judge_session
-from routers.practice import Progress
-from routers.readiness import REVIEWS_PER_TEAM, STANDARD_BATCH_SIZE, readiness_report
+from routers.practice import BATCH_SIZE, Progress
+from routers.readiness import readiness_report
 from routers.venues import require_event
 
 router = APIRouter(prefix="/api/events/{event_id}/live", tags=["Live judging"])
@@ -43,7 +43,9 @@ class Correction(LiveProgress):
     reason: str = Field(default="", max_length=500, pattern=r"^[^\x00]*$")
 
 
-def validate_progress(data: Progress, submit: bool):
+def validate_progress(data: Progress, batch: LiveBatch, submit: bool):
+    if len(data.outcomes) != len(batch.visits):
+        raise HTTPException(422, "Provide one outcome for each assigned project.")
     evaluated = {index for index, outcome in enumerate(data.outcomes, start=1) if outcome == "evaluated"}
     if len(set(data.ranking)) != len(data.ranking) or set(data.ranking) - evaluated:
         raise HTTPException(422, "Rank distinct evaluated projects only.")
@@ -110,11 +112,20 @@ class EventBatches:
                     self.submitted[visit.team_id] += 1
                     self.points[visit.team_id] += 4 - visit.rank if visit.rank is not None else 0
 
+    def next_slot(self, team_id: UUID):
+        occupied = self.slots[team_id]
+        # After a target reduction, high-numbered slots still count, even
+        # when a lower slot was freed by an absence or correction.
+        if len(occupied) >= self.event.target_reviews_per_team:
+            name = self.teams[team_id].project_name
+            raise HTTPException(409, f"{name} has reached its review limit including reserved reviews.")
+        return next(slot for slot in range(1, len(occupied) + 2) if slot not in occupied)
+
     def candidates(self, judge: Judge):
         return [
             team for team in self.by_building.get(judge.building_id, ())
             if team.id not in self.seen[judge.id] and team.id not in self.held
-            and len(self.slots[team.id]) < REVIEWS_PER_TEAM
+            and len(self.slots[team.id]) < self.event.target_reviews_per_team
         ]
 
     def judge_status(self, judge: Judge, candidates=None):
@@ -131,16 +142,16 @@ class EventBatches:
         if self.completed[judge.id] >= self.event.max_batches_per_judge:
             return "workload_limit"
         teams = self.by_building.get(judge.building_id, ())
-        remaining = [team for team in teams if self.submitted[team.id] < REVIEWS_PER_TEAM]
+        remaining = [team for team in teams if self.submitted[team.id] < self.event.target_reviews_per_team]
         if teams and not remaining:
             return "building_complete"
         eligible = self.candidates(judge) if candidates is None else candidates
-        if len(eligible) >= STANDARD_BATCH_SIZE:
+        if len(eligible) >= BATCH_SIZE:
             return "ready"
-        if remaining and all(self.submitted[t.id] + self.pending[t.id] >= REVIEWS_PER_TEAM for t in remaining):
+        if remaining and all(self.submitted[t.id] + self.pending[t.id] >= self.event.target_reviews_per_team for t in remaining):
             return "awaiting_submissions"
         # Reservations may clear, so distinguish a temporary hold from too few possible visits.
-        if sum(team.id not in self.seen[judge.id] for team in remaining) >= STANDARD_BATCH_SIZE:
+        if sum(team.id not in self.seen[judge.id] for team in remaining) >= BATCH_SIZE:
             return "waiting"
         return "insufficient_teams"
 
@@ -149,11 +160,11 @@ class EventBatches:
             return team.status
         if team.table_number is None:
             return "unassigned"
-        if self.submitted[team.id] >= REVIEWS_PER_TEAM:
+        if self.submitted[team.id] >= self.event.target_reviews_per_team:
             return "complete"
         if team.id in self.held:
             return "absent_held" if self.held[team.id].outcome == "absent" else "reserved"
-        if self.submitted[team.id] + self.pending[team.id] >= REVIEWS_PER_TEAM:
+        if self.submitted[team.id] + self.pending[team.id] >= self.event.target_reviews_per_team:
             return "at_capacity"
         return "available"
 
@@ -269,6 +280,7 @@ def dashboard(event_id: UUID, response: Response, session: Session = Depends(get
 
     return {
         "event_status": event.status, "server_time": now, "judges": rows,
+        "target_reviews_per_team": event.target_reviews_per_team,
         "teams": [
             {"id": team.id, "name": team.project_name, "main_track": team.main_track,
              "building": buildings.get(team.building_id),
@@ -347,7 +359,7 @@ def correct_batch(event_id: UUID, batch_id: UUID, data: Correction,
             raise HTTPException(409, "Only submitted batches can be corrected.")
         if data.version != batch.version:
             raise HTTPException(409, "Another organizer edited this batch. Reload it before making changes.")
-        validate_progress(data, submit=True)
+        validate_progress(data, batch, submit=True)
         state = EventBatches(session, event)
         before = ballot(batch)
         ranks = {position: rank for rank, position in enumerate(data.ranking, start=1)}
@@ -356,11 +368,7 @@ def correct_batch(event_id: UUID, batch_id: UUID, data: Correction,
                 visit.review_slot = None
             elif visit.review_slot is None:
                 # Reservations count too, even before the judge records an outcome.
-                free = set(range(1, REVIEWS_PER_TEAM + 1)) - state.slots[visit.team_id]
-                if not free:
-                    name = state.teams[visit.team_id].project_name
-                    raise HTTPException(409, f"{name} already has three submitted or reserved reviews.")
-                visit.review_slot = min(free)
+                visit.review_slot = state.next_slot(visit.team_id)
             visit.outcome = outcome
             visit.rank = ranks.get(visit.position)
         if data.notes is not None:
@@ -442,16 +450,16 @@ def assign_batch(session: Session, event: Event, judge: Judge):
         [data.teams[v.team_id].team_number for v in batch.visits if v.team_id in eligible_ids]
         for batch in data.history
     ]
-    selected = select_batch(candidates, STANDARD_BATCH_SIZE, history)
+    selected = select_batch(candidates, BATCH_SIZE, history)
     by_number = {team.team_number: team for team in eligible}
-    if (len(selected) != STANDARD_BATCH_SIZE or len(set(selected)) != STANDARD_BATCH_SIZE
+    if (len(selected) != BATCH_SIZE or len(set(selected)) != BATCH_SIZE
             or not set(selected).issubset(by_number)):
         raise HTTPException(500, "The batch selector returned an invalid assignment.")
 
     batch = LiveBatch(event_id=event.id, judge_id=judge.id, assigned_at=datetime.now(timezone.utc))
     for position, number in enumerate(selected, start=1):
         team = by_number[number]
-        slot = min(set(range(1, REVIEWS_PER_TEAM + 1)) - data.slots[team.id])
+        slot = data.next_slot(team.id)
         batch.visits.append(LiveVisit(team_id=team.id, position=position, held=True, review_slot=slot))
     session.add(batch)
     session.flush()
@@ -494,7 +502,7 @@ def write_batch(event_id: UUID, batch_id: UUID, data: LiveProgress, session: Ses
             raise HTTPException(409, "This batch is closed for edits. Reload your judging status.")
         if data.version != batch.version:
             raise HTTPException(409, "The batch changed on another device. Reload your saved work.")
-        validate_progress(data, submit)
+        validate_progress(data, batch, submit)
         ranks = {position: rank for rank, position in enumerate(data.ranking, start=1)}
         for visit, outcome in zip(batch.visits, data.outcomes, strict=True):
             if visit.outcome is not None and visit.outcome != outcome:

@@ -46,6 +46,7 @@ def test_correct_closed_batch_and_history(rehearsal):
 
 def test_correction_respects_reserved_slots_and_rolls_back(rehearsal):
     r = rehearsal
+    r.set_review_target(3)
     live = r.base + "/live"
     alice = r.judge(r.alice)
     others = [check_in(r, f"Judge {i}")[1] for i in range(3)]

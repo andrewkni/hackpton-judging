@@ -328,7 +328,7 @@ export default function Judges({ base, eventId, buildings, hasMappedTables, edit
 
   const displayedCheckIns = judges.filter(judge => drafts[judge.id]?.checked_in ?? judge.checked_in).length;
   let assignHint = "";
-  if (!hasMappedTables) assignHint = "Map tables in step 1 to enable auto-assignment.";
+  if (!hasMappedTables) assignHint = "Map tables in step 2 to enable auto-assignment.";
   else if (!displayedCheckIns) assignHint = "Check in at least one judge first.";
 
   return <section className="judge-panel">

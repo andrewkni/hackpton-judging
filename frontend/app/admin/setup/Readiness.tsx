@@ -3,7 +3,7 @@ import Link from "next/link";
 import { api, type Named } from "../../../lib/api";
 
 const sections = {
-  venues: { label: "Venues & tables", path: "/admin/setup" },
+  venues: { label: "Venues & tables", path: "/admin/setup/venues" },
   judges: { label: "Judges & check-in", path: "/admin/setup/judges" },
   teams: { label: "Teams & Devpost", path: "/admin/setup/teams" },
   practice: { label: "Practice round", path: "/admin/setup/practice" },

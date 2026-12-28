@@ -156,8 +156,37 @@ def test_live_orders_batches_and_abandon_pauses_and_releases(rehearsal):
     assert r.owner.post(r.other + f"/live/judges/{second_id}/pause", json={"paused": True}).status_code == 404
 
 
+def test_live_target_changes_only_affect_new_assignments(rehearsal):
+    r = rehearsal
+    live = r.base + "/live"
+    first = r.judge(r.alice)
+    _, second = check_in(r, "Second")
+    _, third = check_in(r, "Third")
+    assert r.issue(r.brad).is_success
+    assert r.owner.post(live + "/start").is_success
+    r.set_review_target(2)
+
+    for judge in (first, second):
+        batch = judge.post(live + "/judge/batch").json()["attempt"]
+        assert len(batch["projects"]) == 5
+        if judge is second:
+            r.set_review_target(1)
+            assert judge.post(live + "/judge/batch").json()["attempt"]["id"] == batch["id"]
+        path = live + "/judge/batches/" + batch["id"]
+        draft = {"version": 0, "outcomes": ["evaluated"] * 5, "ranking": [1, 2, 3]}
+        assert judge.patch(path, json=draft).is_success
+        assert judge.post(path + "/submit", json=draft | {"version": 1}).is_success
+
+    teams = r.owner.get(live + "/dashboard").json()["teams"]
+    assert sum(team["submitted"] for team in teams) == 10
+    assert third.post(live + "/judge/batch").json()["attempt"] is None
+    r.set_review_target(4)
+    assert len(third.post(live + "/judge/batch").json()["attempt"]["projects"]) == 5
+
+
 def test_live_submission_scores_once_and_caps_three_reviews(rehearsal):
     r = rehearsal
+    r.set_review_target(3)
     live = r.base + "/live"
     assert r.issue(r.brad).is_success
     alice = r.judge(r.alice)
@@ -279,6 +308,7 @@ def test_waiting_judge_can_visit_evaluated_team_but_not_absent_team(rehearsal):
 
 def test_limit_wins_when_last_submission_also_finishes_building(rehearsal):
     r = rehearsal
+    r.set_review_target(3)
     live = r.base + "/live"
     clients = [r.judge(r.alice), check_in(r, "Second")[1], check_in(r, "Third")[1]]
     assert r.issue(r.brad).is_success

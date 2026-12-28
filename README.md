@@ -33,6 +33,10 @@ npm run dev
 
 Open [event setup](http://127.0.0.1:3000/admin/setup). Next.js forwards /api requests to FastAPI.
 
+## Hackathon settings
+
+New events default to five batches per judge, four reviews per team and five projects per batch. You can change the review target and batch limit during live judging. Each batch has five projects. New assignments use the updated settings. In-progress batches keep their projects and every submitted review counts toward the team's average. Each judge awards 3, 2 and 1 points to their top three evaluated projects. The batch limit counts submitted live batches.
+
 ## Devpost import
 
 On **Venues & tables**, add buildings and rooms. Save each room’s table numbers as ranges or lists such as `1-20, 25, 30-35`. During setup, **Move tables** relocates tables and their assigned projects together. On **Teams & Devpost**, choose **Import Devpost CSV**. Teams receive event-specific IDs. **Delete table assignments** clears placements for this event while keeping IDs, project data and the venue map. New submissions remain unassigned until you select **Assign table numbers**. Automatic assignment requires all teams to be unassigned and lets you enter overrides before previewing and saving. Remaining projects fill free tables in submission URL order. Edit table numbers in the roster and save together to swap locations. Clear a cell to unassign a team. Try the [sample CSV](docs/examples/devpost.csv) in a test event. Review the column mapping and project preview before importing. The preview makes no writes. Use UTF-8 CSV up to 30 MB, 20,000 rows and 1,000 projects.
@@ -59,13 +63,13 @@ For a fresh installation, generate a key with `python -c 'from cryptography.fern
 
 ### Live judging
 
-Close practice, resolve the checklist in **Begin judging**, and select **Start live judging**. Judges request batches of five eligible teams in their building, displayed in table order.
+Close practice, resolve the checklist in **Begin judging**, and select **Start live judging**. Judges request full batches of eligible teams in their building, displayed in table order.
 
 Use the **Judges** and **Teams** views to monitor progress and pause or resume assignments. Pausing preserves existing work. **Abandon batch** releases the remaining reservations, discards that batch's pending reviews, and pauses the judge.
 
 ### Batch selector
 
-See [How the batch optimizer chooses five teams](docs/batch-optimizer.md) for a worked example and a walkthrough of the C++ search.
+See [How the batch optimizer chooses a batch](docs/batch-optimizer.md) for a worked example and a walkthrough of the C++ search.
 
 Edit [selector.cpp](backend/optimizer/selector.cpp) to change the selection policy. Both judge and organizer requests use the same selector. Python supplies eligible teams in table order and checks the result before reserving teams. Each [candidate](backend/optimizer/selector.hpp) has a stable event-local team number, current table number, submitted review count and pending review count. Return five distinct **team numbers** in visit order for a five-team request.
 
