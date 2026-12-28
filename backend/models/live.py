@@ -24,6 +24,7 @@ class LiveBatch(Base):
     assigned_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     abandoned_by: Mapped[UUID | None] = mapped_column(ForeignKey("organizers.id"))
+    organizer_updated_by: Mapped[UUID | None] = mapped_column(ForeignKey("organizers.id"))
     visits: Mapped[list["LiveVisit"]] = relationship(order_by="LiveVisit.position", lazy="selectin")
 
 

@@ -133,6 +133,7 @@ class EventBatches:
         return {
             "id": batch.id, "batch_number": self.completed[batch.judge_id] + 1,
             "state": batch.state, "version": batch.version, "notes": batch.notes,
+            "organizer_entered": batch.organizer_updated_by is not None,
             "assigned_at": batch.assigned_at, "submitted_at": batch.ended_at if batch.state == "submitted" else None,
             "projects": [
                 {"name": self.teams[visit.team_id].project_name, "table": self.teams[visit.team_id].table_number,
@@ -237,7 +238,8 @@ def batch_log(event_id: UUID, response: Response, session: Session = Depends(get
     response.headers["Cache-Control"] = "no-store"
     rows = session.execute(
         select(LiveBatch.id, Judge.name.label("judge_name"), LiveBatch.assigned_at,
-               LiveBatch.ended_at, LiveBatch.state, LiveBatch.notes)
+               LiveBatch.ended_at, LiveBatch.state, LiveBatch.notes,
+               LiveBatch.organizer_updated_by.is_not(None).label("organizer_entered"))
         .join(Judge, Judge.id == LiveBatch.judge_id)
         .where(LiveBatch.event_id == event_id)
         .order_by(LiveBatch.assigned_at.desc(), LiveBatch.id.desc())
@@ -317,14 +319,20 @@ def assign(event_id: UUID, request: Request, session: Session = Depends(get_sess
         return data.judge_view(judge)
 
 
-def write_batch(event_id: UUID, batch_id: UUID, data: LiveProgress, request: Request, session: Session, submit: bool):
+def write_batch(event_id: UUID, batch_id: UUID, data: LiveProgress, session: Session, submit: bool,
+                request: Request | None = None, organizer: OrganizerAccess | None = None,
+                judge_id: UUID | None = None):
     with session.begin():
         event = lock_event(session, event_id)
-        judge = authenticated_judge(session, event_id, request)
+        judge = authenticated_judge(session, event_id, request) if organizer is None else event_record(
+            session, Judge, event_id, judge_id
+        )
         batch = event_record(session, LiveBatch, event_id, batch_id)
         if batch.judge_id != judge.id:
             raise HTTPException(404, "Batch not found for this judge.")
         if submit and batch.state == "submitted":
+            if organizer is not None:
+                return {"judge_name": judge.name, "attempt": EventBatches(session, event).batch_view(batch)}
             return EventBatches(session, event).judge_view(judge)
         if event.status != "live" or batch.state != "active":
             raise HTTPException(409, "This batch is closed for edits. Reload your judging status.")
@@ -347,19 +355,67 @@ def write_batch(event_id: UUID, batch_id: UUID, data: LiveProgress, request: Req
                 visit.review_slot = None
         if data.notes is not None:
             batch.notes = data.notes
+        if organizer is not None:
+            batch.organizer_updated_by = organizer.account_id
         batch.version += 1
         if submit:
             batch.state = "submitted"
             batch.ended_at = datetime.now(timezone.utc)
         session.flush()
-        return EventBatches(session, event).judge_view(judge)
+        state = EventBatches(session, event)
+        if organizer is not None:
+            return {"judge_name": judge.name, "attempt": state.batch_view(batch)}
+        return state.judge_view(judge)
 
 
 @router.patch("/judge/batches/{batch_id}")
 def save(event_id: UUID, batch_id: UUID, data: LiveProgress, request: Request, session: Session = Depends(get_session)):
-    return write_batch(event_id, batch_id, data, request, session, submit=False)
+    return write_batch(event_id, batch_id, data, session, submit=False, request=request)
 
 
 @router.post("/judge/batches/{batch_id}/submit")
 def submit(event_id: UUID, batch_id: UUID, data: LiveProgress, request: Request, session: Session = Depends(get_session)):
-    return write_batch(event_id, batch_id, data, request, session, submit=True)
+    return write_batch(event_id, batch_id, data, session, submit=True, request=request)
+
+
+@organizer_router.get("/judges/{judge_id}/portal")
+def organizer_judge_portal(event_id: UUID, judge_id: UUID, response: Response,
+                           session: Session = Depends(get_session)):
+    event = require_event(session, event_id)
+    judge = event_record(session, Judge, event_id, judge_id)
+    response.headers["Cache-Control"] = "no-store"
+    return EventBatches(session, event).judge_view(judge)
+
+
+@organizer_router.post("/judges/{judge_id}/batch")
+def organizer_assign_batch(event_id: UUID, judge_id: UUID,
+                           session: Session = Depends(get_session)):
+    with session.begin():
+        event = lock_event(session, event_id)
+        judge = event_record(session, Judge, event_id, judge_id)
+        data = EventBatches(session, event)
+        candidates = data.candidates(judge)
+        if data.judge_status(judge, candidates) == "ready":
+            batch = LiveBatch(event_id=event_id, judge_id=judge.id, assigned_at=datetime.now(timezone.utc))
+            batch.visits = [
+                LiveVisit(team_id=team.id, position=position, held=True,
+                          review_slot=min(set(range(1, REVIEWS_PER_TEAM + 1)) - data.slots[team.id]))
+                for position, team in enumerate(candidates[:STANDARD_BATCH_SIZE], start=1)
+            ]
+            session.add(batch)
+            session.flush()
+        return EventBatches(session, event).judge_view(judge)
+
+
+@organizer_router.patch("/judges/{judge_id}/batches/{batch_id}")
+def organizer_save_batch(event_id: UUID, judge_id: UUID, batch_id: UUID, data: LiveProgress,
+                         access: OrganizerAccess = Depends(require_organizer),
+                         session: Session = Depends(get_session)):
+    return write_batch(event_id, batch_id, data, session, submit=False, organizer=access, judge_id=judge_id)
+
+
+@organizer_router.post("/judges/{judge_id}/batches/{batch_id}/submit")
+def organizer_submit_batch(event_id: UUID, judge_id: UUID, batch_id: UUID, data: LiveProgress,
+                           access: OrganizerAccess = Depends(require_organizer),
+                           session: Session = Depends(get_session)):
+    return write_batch(event_id, batch_id, data, session, submit=True, organizer=access, judge_id=judge_id)
