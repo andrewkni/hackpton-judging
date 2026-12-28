@@ -51,8 +51,14 @@ Set `APP_ORIGIN` in `backend/.env` to the exact browser address. Use HTTPS when 
 
 1. Open **Judges & check-in** and select **Generate personal codes** to fill the **Personal code** column. Active codes stay visible after refresh. Download the judge names and codes as a CSV when needed. Give each judge their own code at check-in. Use **Code** beside a judge to issue an individual replacement.
 2. Share the event ID at the judging meeting. Judges enter it with their personal code on `/judge` after check-in. They can use the same code to sign in again while the event is open. Each sign-in replaces the judge's previous session. Unchecking a judge signs them out and blocks sign-in until they check in again. Issuing a replacement invalidates the old code.
-3. Assign buildings and open **Practice round**. Signed-in judges can wait on the portal and will see the practice batch when it becomes available. Practice scores remain separate from live judging. Live judging is not implemented yet.
+3. Assign buildings and open **Practice round**. Signed-in judges can wait on the portal and will see the practice batch when it becomes available. Practice scores remain separate from live judging.
 
 Sign in as the organizer to issue judge codes. Set `APP_ORIGIN` to the shared HTTPS frontend address before the meeting. Local loopback addresses only work on the machine running the app.
 
 For a fresh installation, generate a key with `python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'`. Keep it in `JUDGE_CODE_ENCRYPTION_KEY` in `backend/.env` or the deployment secret store, then restart FastAPI. Use the same key across restarts.
+
+### Live judging
+
+Close practice, resolve the checklist in **Begin judging**, and select **Start live judging**. Judges request batches from their portal. Each batch takes the five lowest-numbered eligible tables in the judge's building.
+
+Use the **Judges** and **Teams** views to monitor progress and pause or resume assignments. Pausing preserves existing work. **Abandon batch** releases the remaining reservations, discards that batch's pending reviews, and pauses the judge.

@@ -48,7 +48,9 @@ function IssueList({ title, issues, warning = false }: { title: string; issues: 
   </div>;
 }
 
-export default function Readiness({ base }: { base: string }) {
+export default function Readiness({ base, onStart, starting }: {
+  base: string; onStart: () => void; starting: boolean;
+}) {
   const [report, setReport] = useState<Report>();
   const [error, setError] = useState("");
   const [request, setRequest] = useState(0);
@@ -84,7 +86,13 @@ export default function Readiness({ base }: { base: string }) {
   return <section className="grid gap-4 p-4 sm:p-5">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h2>Judging readiness</h2>
-      <button type="button" disabled={loading} onClick={refresh}>{error ? "Retry" : "Refresh"}</button>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" disabled={loading || starting} onClick={refresh}>{error ? "Retry" : "Refresh"}</button>
+        {report?.event_status === "setup" && <button type="button" className="primary"
+          disabled={loading || !!error || !report.ready || starting} onClick={onStart}>
+          {starting ? "Starting…" : "Start live judging"}
+        </button>}
+      </div>
     </div>
     {loading && <p role="status">Checking event readiness…</p>}
     {error && <p role="alert" className="text-red-800!">{error}</p>}

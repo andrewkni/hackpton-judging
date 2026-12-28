@@ -1,0 +1,180 @@
+from contextlib import contextmanager
+from uuid import UUID
+
+import pytest
+from sqlalchemy import update
+from sqlalchemy.exc import IntegrityError
+
+from database import get_session
+from main import app
+from models.live import LiveVisit
+from models.venue import Event
+from test_practice import browser, rehearsal  # Reuse the event and organizer fixture.
+
+
+def tables(batch):
+    return [project["table"] for project in batch["projects"]]
+
+
+def add_tables(r, count):
+    assert r.owner.post(r.base + f"/rooms/{r.room}/tables", json=list(range(1, count + 1))).is_success
+    for number in range(7, count + 1):
+        response = r.owner.post(r.base + "/teams", json={
+            "room_id": r.room, "project_name": f"Project {number}", "table_number": number,
+        })
+        assert response.status_code == 201, response.text
+
+
+def check_in(r, name):
+    building = next(row for row in r.owner.get(r.base + "/buildings").json() if row["name"] == "Main")
+    response = r.owner.post(r.base + "/judges", json={
+        "name": name, "checked_in": True, "building_id": building["id"],
+    })
+    assert response.status_code == 201, response.text
+    judge_id = response.json()["id"]
+    return judge_id, r.judge(judge_id)
+
+
+def test_live_orders_batches_and_abandon_pauses_and_releases(rehearsal):
+    r = rehearsal
+    live = r.base + "/live"
+    assert r.owner.post(live + "/start").status_code == 409
+    assert r.issue(r.brad).is_success
+    add_tables(r, 12)
+    alice = r.judge(r.alice)
+    second_id, second = check_in(r, "Second judge")
+    _, third = check_in(r, "Third judge")
+    assert alice.get(live + "/dashboard").status_code == 401
+    assert alice.post(live + "/judge/batch").json()["status"] == "setup"
+    assert r.owner.post(live + "/start").is_success
+    assert r.owner.post(live + "/start").is_success
+
+    team_rows = r.owner.get(r.base + "/teams").json()
+    team_ids = {team["table_number"]: team["id"] for team in team_rows}
+    assert r.owner.post(live + f"/teams/{team_ids[2]}/pause", json={"paused": True}).is_success
+    first = alice.post(live + "/judge/batch").json()["attempt"]
+    assert tables(first) == [1, 3, 4, 5, 6]
+    assert alice.post(live + "/judge/batch").json()["attempt"]["id"] == first["id"]
+    other = second.post(live + "/judge/batch").json()["attempt"]
+    assert tables(other) == [7, 8, 9, 10, 11]
+    assert third.post(live + "/judge/batch").json()["status"] == "waiting"
+
+    first_path = live + "/judge/batches/" + first["id"]
+    assert second.patch(first_path, json={"version": 0, "outcomes": [None] * 5, "ranking": []}).status_code == 404
+    assert r.owner.post(live + f"/teams/{team_ids[3]}/pause", json={"paused": True}).is_success
+    assert tables(alice.get(live + "/judge").json()["attempt"]) == tables(first)
+    draft = {
+        "version": 0, "outcomes": ["evaluated", "absent", None, None, None], "ranking": [],
+        "notes": "Table 3 was busy when I stopped.",
+    }
+    assert alice.patch(first_path, json=draft).is_success
+    assert alice.patch(first_path, json=draft).status_code == 409
+    dashboard = r.owner.get(live + "/dashboard").json()
+    assert dashboard["event_status"] == "live"
+    assert next(j for j in dashboard["judges"] if j["id"] == r.alice)["batch"]["resolved"] == 2
+    assert next(t for t in dashboard["teams"] if t["table"] == 1)["pending"] == 1
+    assert next(t for t in dashboard["teams"] if t["table"] == 3)["availability"] == "paused"
+
+    abandon = live + f"/judges/{r.alice}/abandon"
+    assert r.owner.post(abandon, json={"batch_id": other["id"]}).status_code == 404
+    assert r.owner.post(abandon, json={"batch_id": first["id"]}).is_success
+    assert alice.patch(first_path, json=draft | {"version": 1}).status_code == 409
+    logged = next(row for row in r.owner.get(live + "/batch-log").json() if row["id"] == first["id"])
+    assert logged["state"] == "abandoned" and logged["notes"] == draft["notes"]
+    stopped = alice.post(live + "/judge/batch").json()
+    assert stopped["paused"] and stopped["attempt"] is None and stopped["last_batch_state"] == "abandoned"
+    after = r.owner.get(live + "/dashboard").json()
+    assert all(team["pending"] == team["points"] == 0 for team in after["teams"])
+    new = third.post(live + "/judge/batch").json()["attempt"]
+    assert tables(new) == [1, 4, 5, 6, 12]
+    assert r.owner.post(live + f"/judges/{r.alice}/pause", json={"paused": False}).is_success
+    assert r.owner.post(abandon, json={"batch_id": first["id"]}).is_success
+    assert not alice.get(live + "/judge").json()["paused"]
+    assert second.get(live + "/judge").json()["attempt"]["id"] == other["id"]
+    assert r.owner.post(r.other + f"/live/judges/{second_id}/pause", json={"paused": True}).status_code == 404
+
+
+def test_live_submission_scores_once_and_caps_three_reviews(rehearsal):
+    r = rehearsal
+    live = r.base + "/live"
+    assert r.issue(r.brad).is_success
+    alice = r.judge(r.alice)
+    judge2_id, second = check_in(r, "Second")
+    _, third = check_in(r, "Third")
+    _, fourth = check_in(r, "Fourth")
+    assert r.owner.post(live + "/start").is_success
+
+    clients = [alice, second, third]
+    second_batch_id = None
+    for index, judge in enumerate(clients):
+        current = judge.post(live + "/judge/batch").json()["attempt"]
+        assert tables(current) == [1, 2, 3, 4, 5]
+        path = live + "/judge/batches/" + current["id"]
+        draft = {"version": 0, "outcomes": ["evaluated"] * 5, "ranking": [1, 2, 3]}
+        progress = judge.patch(path, json=draft)
+        assert progress.is_success, progress.text
+        if index == 1:
+            second_batch_id = current["id"]
+            assert r.owner.post(live + f"/judges/{judge2_id}/pause", json={"paused": True}).is_success
+            assert judge.post(live + "/judge/batch").json()["attempt"]["id"] == second_batch_id
+        if index == 2:
+            assert fourth.post(live + "/judge/batch").json()["attempt"] is None
+            with contextmanager(app.dependency_overrides[get_session])() as session:
+                batch_id = UUID(current["id"])
+                with pytest.raises(IntegrityError), session.begin_nested():
+                    session.execute(update(LiveVisit).where(LiveVisit.batch_id == batch_id)
+                                    .values(review_slot=4))
+        swapped = judge.patch(path, json=draft | {"version": 1, "ranking": [3, 1, 2]})
+        assert swapped.is_success, swapped.text
+        payload = draft | {"version": 2, "ranking": [3, 1, 2]}
+        assert judge.post(path + "/submit", json=payload).is_success
+        assert judge.post(path + "/submit", json=payload).is_success
+
+    assert r.owner.post(live + f"/judges/{judge2_id}/abandon", json={"batch_id": second_batch_id}).status_code == 409
+    assert second.post(live + "/judge/batch").json()["status"] == "paused"
+    assert fourth.post(live + "/judge/batch").json()["status"] == "insufficient_teams"
+    rows = r.owner.get(live + "/dashboard").json()["teams"]
+    assert [team["submitted"] for team in rows] == [3, 3, 3, 3, 3, 0]
+    assert [team["points"] for team in rows] == [6, 3, 9, 0, 0, 0]
+    assert all(team["pending"] == 0 for team in rows)
+    with contextmanager(app.dependency_overrides[get_session])() as session:
+        with session.begin():
+            session.execute(update(Event).where(Event.id == UUID(r.base.rsplit("/", 1)[-1])).values(status="closed"))
+    assert r.owner.post(live + f"/judges/{judge2_id}/pause", json={"paused": False}).status_code == 409
+    assert fourth.post(live + "/judge/batch").json()["status"] == "closed"
+
+
+def test_live_batch_notes_are_persisted_and_visit_outcomes_are_final(rehearsal):
+    r = rehearsal
+    live = r.base + "/live"
+    assert r.issue(r.brad).is_success
+    alice = r.judge(r.alice)
+    assert r.owner.post(live + "/start").is_success
+    batch = alice.post(live + "/judge/batch").json()["attempt"]
+    path = live + "/judge/batches/" + batch["id"]
+    assert batch["notes"] == ""
+    draft = {
+        "version": 0, "outcomes": ["evaluated", "absent", None, None, None], "ranking": [],
+        "notes": "Waited for the sponsor judge at table 1.",
+    }
+    assert alice.patch(path, json=draft | {"notes": "x" * 2001}).status_code == 422
+    assert alice.patch(path, json=draft | {"notes": "bad\0note"}).status_code == 422
+    saved = alice.patch(path, json=draft)
+    assert saved.is_success, saved.text
+    assert alice.get(live + "/judge").json()["attempt"]["notes"] == draft["notes"]
+    for outcomes in (["absent", "absent", None, None, None], ["evaluated", "evaluated", None, None, None]):
+        assert alice.patch(path, json=draft | {"version": 1, "outcomes": outcomes}).status_code == 409
+
+    log = r.owner.get(live + "/batch-log")
+    assert log.headers["cache-control"] == "no-store"
+    assert [(entry["state"], entry["notes"]) for entry in log.json()] == [("active", draft["notes"])]
+    assert alice.get(live + "/batch-log").status_code == 401
+    assert r.owner.get(r.other + "/live/batch-log").json() == []
+
+    submitted = alice.post(path + "/submit", json={
+        "version": 1, "outcomes": ["evaluated", "absent", "absent", "absent", "absent"], "ranking": [1],
+    })
+    assert submitted.is_success, submitted.text
+    entry, = r.owner.get(live + "/batch-log").json()
+    assert entry["id"] == batch["id"]
+    assert entry["state"] == "submitted" and entry["notes"] == draft["notes"]

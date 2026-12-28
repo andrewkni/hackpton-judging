@@ -20,6 +20,7 @@ class Judge(Base):
     email: Mapped[str | None]
     building_id: Mapped[UUID | None]
     checked_in: Mapped[bool] = mapped_column(server_default=false())
+    paused: Mapped[bool] = mapped_column(server_default=false())
     code_digest: Mapped[str | None] = mapped_column(unique=True)
     encrypted_code: Mapped[str | None]
     code_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

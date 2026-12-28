@@ -106,7 +106,7 @@ def attempt_view(event: Event, judge: Judge, is_open: bool, attempt: PracticeAtt
             "projects": attempt.projects, "outcomes": attempt.outcomes, "ranking": attempt.ranking,
             "version": attempt.version, "submitted_at": attempt.submitted_at,
         }
-    return {"event_name": event.name, "judge_name": judge.name, "open": is_open,
+    return {"event_name": event.name, "judge_name": judge.name, "open": is_open, "event_status": event.status,
             "needs_building": judge.building_id is None, "attempt": batch}
 
 

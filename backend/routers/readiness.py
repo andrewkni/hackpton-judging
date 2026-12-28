@@ -15,7 +15,7 @@ from database import get_session
 from models.judge import Judge
 from models.practice import PracticeAttempt, PracticeRound
 from models.team import Team
-from models.venue import Building, Room, VenueTable
+from models.venue import Building, Event, Room, VenueTable
 from organizer_security import token_digest
 from routers.judge_access import CODE_LENGTH, code_cipher, normalize_code, readable_code
 from routers.venues import require_event
@@ -88,7 +88,10 @@ def building_issues(building: BuildingReadiness, blockers: list[Issue], warnings
 def get_readiness(event_id: UUID, response: Response, session: Session = Depends(get_session)):
     event = require_event(session, event_id)
     response.headers["Cache-Control"] = "no-store"
+    return readiness_report(session, event)
 
+
+def readiness_report(session: Session, event: Event):
     mapped_tables = session.scalar(select(func.count()).select_from(VenueTable)
                                    .where(VenueTable.event_id == event.id))
     team_counts = dict(session.execute(
@@ -104,7 +107,7 @@ def get_readiness(event_id: UUID, response: Response, session: Session = Depends
     judges = session.scalars(select(Judge).where(Judge.event_id == event.id)).all()
     checked_in = [judge for judge in judges if judge.checked_in]
     assigned = [judge for judge in judges if judge.building_id is not None]
-    staffing = Counter(judge.building_id for judge in checked_in if judge.building_id is not None)
+    staffing = Counter(judge.building_id for judge in checked_in if judge.building_id is not None and not judge.paused)
     staffed_judges = sum(staffing.values())
     judges_with_usable_codes = 0
     cipher = code_cipher()
@@ -147,7 +150,7 @@ def get_readiness(event_id: UUID, response: Response, session: Session = Depends
                                   message=f"Assign tables to all active teams ({teams_without_tables} remaining)."))
         if not checked_in:
             blockers.append(Issue(code="no_checked_in_judges", section="judges", message="Check in at least one judge."))
-        judges_without_buildings = len(checked_in) - staffed_judges
+        judges_without_buildings = sum(judge.building_id is None for judge in checked_in)
         if judges_without_buildings:
             blockers.append(Issue(code="checked_in_without_buildings", section="judges",
                                   message=f"Assign buildings to all checked-in judges ({judges_without_buildings} remaining)."))

@@ -16,10 +16,10 @@ export default function JudgeSignIn() {
     setBusy(true);
     setError("");
     try {
-      const result = await request<{ event_id: string }>("/api/judge-access/redeem", {
+      const result = await request<{ event_id: string; event_status: string }>("/api/judge-access/redeem", {
         event_id: form.get("event_id"), code: form.get("code"),
       });
-      router.replace("/practice/" + result.event_id);
+      router.replace((result.event_status === "live" ? "/judge/live/" : "/practice/") + result.event_id);
     } catch (err) {
       setError((err as Error).message);
     } finally {

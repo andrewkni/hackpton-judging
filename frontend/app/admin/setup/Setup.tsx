@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import Judges from "./Judges";
 import PracticeRound from "./PracticeRound";
-import Readiness from "./Readiness";
+import LiveDashboard from "./LiveDashboard";
 import Roster from "./Roster";
 import MoveTables from "./MoveTables";
 import RoomTables from "./RoomTables";
@@ -176,7 +176,10 @@ export default function Setup({ pathname, signOut }: {
         </section> : <>
           {!editable && step.path !== "/live" && <p className="mb-4">This event is {current.status}. Setup is read-only.</p>}
           {step.pending ? <section className="p-5"><h2>{step.title}</h2><p>{step.pending}</p></section> :
-          step.path === "/live" ? <Readiness key={selected} base={base}/> :
+          step.path === "/live" ? <LiveDashboard key={selected} base={base} eventStatus={current.status}
+            onStarted={() => setEvents(previous => previous.map(event =>
+              event.id === selected ? { ...event, status: "live" } : event
+            ))}/> :
           step.path === "/practice" ? <PracticeRound key={selected} base={base} buildings={buildings}/> :
           step.path === "/judges" ? <Judges key={selected} base={base} eventId={current.join_code}
             buildings={buildings} hasMappedTables={tables.length > 0} editable={editable}

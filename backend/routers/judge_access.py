@@ -160,6 +160,7 @@ def redeem_code(data: RedeemCode, request: Request, response: Response,
     now = datetime.now(timezone.utc)
     token = None
     event_id = None
+    event_status = None
     needs_check_in = False
     join_code = "".join(data.event_id.upper().split())
     code = normalize_code(data.code)
@@ -182,13 +183,14 @@ def redeem_code(data: RedeemCode, request: Request, response: Response,
                 judge.session_digest = token_digest(token)
                 judge.session_expires_at = now + SESSION_TIME
                 event_id = event.id
+                event_status = event.status
     if needs_check_in:
         raise HTTPException(403, "Your code is ready. Ask the organizer to check you in, then try again.")
     if token is None:
         raise HTTPException(401, "That event ID or personal code is invalid or expired. Ask the organizer for help.")
     response.set_cookie(JUDGE_COOKIE, token, httponly=True, secure=app_origin().startswith("https://"),
                         samesite="strict", max_age=int(SESSION_TIME.total_seconds()), path="/api")
-    return {"event_id": event_id}
+    return {"event_id": event_id, "event_status": event_status}
 
 
 @router.post("/sign-out")

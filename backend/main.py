@@ -1,13 +1,15 @@
 from fastapi import Depends, FastAPI
 
 from auth import require_organizer
-from routers import devpost, judge_access, judges, organizers, practice, readiness, teams, venues
+from routers import devpost, judge_access, judges, live, organizers, practice, readiness, teams, venues
 
 app = FastAPI(title="HackPrinceton Judging")
 for router in (venues.router, teams.router, devpost.router, judges.router):
     app.include_router(router, dependencies=[Depends(require_organizer)])
 app.include_router(practice.router)
 app.include_router(readiness.router)
+app.include_router(live.router)
+app.include_router(live.organizer_router)
 app.include_router(organizers.router)
 app.include_router(judge_access.router)
 app.include_router(judge_access.organizer_router)
