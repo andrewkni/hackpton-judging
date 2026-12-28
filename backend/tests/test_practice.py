@@ -12,6 +12,7 @@ from database import get_session
 from main import app
 from models.judge import Judge
 from models.organizer import Organizer
+from models.team import Team
 from models.venue import Event
 from organizer_security import password_hash
 from routers.judge_access import JUDGE_COOKIE
@@ -180,6 +181,95 @@ def test_replacement_checkout_expiry_and_signout(rehearsal):
                             .values(encrypted_code=None,
                                     code_expires_at=datetime.now(timezone.utc) - timedelta(seconds=1)))
     assert r.redeem(browser(), expired).status_code == 401
+
+
+def test_readiness_requires_buildings_and_usable_codes(rehearsal):
+    r = rehearsal
+    path = r.base + "/readiness"
+    judge = r.judge(r.alice)
+    assert judge.get(path).status_code == 401
+    assert browser().get(path).status_code == 401
+    initial = r.owner.get(path).json()
+    assert {issue["code"] for issue in initial["blockers"]} == {"assigned_without_codes"}
+    assert initial["assigned_judges"] == 2
+    assert initial["judges_with_usable_codes"] == 1
+    assert initial["checked_in_judges"] == initial["staffed_judges"] == 1
+
+    assert r.issue(r.brad).is_success
+    checked_in = r.owner.post(r.base + "/judges", json={"name": "Casey", "checked_in": True})
+    assert checked_in.status_code == 201
+    casey_id = checked_in.json()["id"]
+    assert {issue["code"] for issue in r.owner.get(path).json()["blockers"]} == {"checked_in_without_buildings"}
+    building = next(row["id"] for row in initial["buildings"] if row["name"] == "Main")
+    assert r.owner.patch(r.base + f"/judges/{casey_id}", json={"building_id": building}).is_success
+    assert r.issue(casey_id).is_success
+
+    with contextmanager(app.dependency_overrides[get_session])() as session:
+        with session.begin():
+            session.execute(update(Judge).where(Judge.id == UUID(r.alice)).values(encrypted_code="unreadable"))
+    assert judge.post(r.practice + "/attempt").is_success
+    assert {issue["code"] for issue in r.owner.get(path).json()["blockers"]} == {"assigned_without_codes"}
+    assert r.issue(r.alice).is_success
+    ready = r.owner.get(path).json()
+    assert ready["ready"] and ready["blockers"] == []
+    assert ready["judges_with_usable_codes"] == 3
+    assert ready["staffed_judges"] == 2
+    assert {issue["code"] for issue in ready["warnings"]} == {"building_few_judges"}
+    assert "encrypted_code" not in ready and "code_digest" not in ready
+
+
+def test_readiness_counts_active_teams_and_keeps_events_unchanged(rehearsal):
+    r = rehearsal
+    path = r.base + "/readiness"
+    assert r.issue(r.alice).is_success and r.issue(r.brad).is_success
+    empty = r.owner.get(r.other + "/readiness").json()
+    assert {issue["code"] for issue in empty["blockers"]} == {
+        "no_tables", "no_active_teams", "no_checked_in_judges",
+    }
+    teams = r.owner.get(r.base + "/teams").json()
+    event_id = UUID(r.base.rsplit("/", 1)[-1])
+    with contextmanager(app.dependency_overrides[get_session])() as session:
+        with session.begin():
+            session.execute(update(Team).where(Team.id == UUID(teams[0]["id"])).values(status="paused"))
+            session.execute(update(Team).where(Team.id == UUID(teams[1]["id"])).values(table_number=None))
+            session.execute(update(Event).where(Event.id == event_id).values(max_batches_per_judge=2))
+    assert r.owner.post(r.practice + "/organizer", json={"open": True}).is_success
+    snapshot = r.owner.get(r.base + "/teams").json()
+    response = r.owner.get(path)
+    assert response.headers["cache-control"] == "no-store"
+    report = response.json()
+    assert report["mapped_tables"] == 6
+    assert report["active_teams"] == 5 and report["placed_teams"] == 4
+    assert {issue["code"] for issue in report["blockers"]} == {
+        "building_short_batch", "teams_without_tables", "practice_open",
+    }
+    assert {issue["code"] for issue in report["warnings"]} == {"building_few_judges", "building_low_capacity"}
+    assert r.owner.get(path).json() == report
+    assert r.owner.get(r.base + "/teams").json() == snapshot
+    assert report["event_status"] == "setup"
+
+    with contextmanager(app.dependency_overrides[get_session])() as session:
+        with session.begin():
+            session.execute(update(Team).where(Team.id == UUID(teams[1]["id"])).values(table_number=2))
+            session.execute(update(Judge).where(Judge.id == UUID(r.alice)).values(checked_in=False))
+            hidden = Event(name="Outside owner membership")
+            session.add(hidden)
+            session.flush()
+            hidden_id = hidden.id
+    assert r.owner.get(f"/api/events/{hidden_id}/readiness").status_code == 403
+    assert r.owner.post(r.practice + "/organizer", json={"open": False}).is_success
+    unstaffed = r.owner.get(path).json()
+    assert {issue["code"] for issue in unstaffed["blockers"]} == {"no_checked_in_judges", "building_unstaffed"}
+    assert unstaffed["active_teams"] == unstaffed["placed_teams"] == 5
+    assert r.owner.patch(r.base + f"/judges/{r.alice}", json={"checked_in": True}).is_success
+    assert r.owner.get(path).json()["ready"]
+
+    with contextmanager(app.dependency_overrides[get_session])() as session:
+        with session.begin():
+            session.execute(update(Event).where(Event.id == event_id).values(status="closed"))
+    closed = r.owner.get(path).json()
+    assert closed["event_status"] == "closed" and not closed["ready"]
+    assert closed["blockers"] == closed["warnings"] == []
 
 
 def test_practice_snapshot_resume_and_scoring_isolation(rehearsal):

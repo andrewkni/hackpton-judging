@@ -80,6 +80,10 @@ def require_code_cipher() -> Fernet:
     return cipher
 
 
+def normalize_code(code: str) -> str:
+    return "".join(code.upper().replace("-", "").split())
+
+
 def prepare_code(judge: Judge, cipher: Fernet):
     code = "".join(secrets.choice(CODE_ALPHABET) for _ in range(CODE_LENGTH))
     formatted = "-".join(code[i:i + 4] for i in range(0, CODE_LENGTH, 4))
@@ -158,7 +162,7 @@ def redeem_code(data: RedeemCode, request: Request, response: Response,
     event_id = None
     needs_check_in = False
     join_code = "".join(data.event_id.upper().split())
-    code = "".join(data.code.upper().replace("-", "").split())
+    code = normalize_code(data.code)
     with session.begin():
         client = request.client.host if request.client else "unknown"
         if not permit_attempt(session, token_digest(client), now):

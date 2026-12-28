@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import Judges from "./Judges";
 import PracticeRound from "./PracticeRound";
+import Readiness from "./Readiness";
 import Roster from "./Roster";
 import MoveTables from "./MoveTables";
 import RoomTables from "./RoomTables";
@@ -17,7 +18,7 @@ const steps = [
   { path: "/judges", title: "Judges & check-in" },
   { path: "/teams", title: "Teams & Devpost" },
   { path: "/practice", title: "Practice round" },
-  { path: "/live", title: "Begin judging", pending: "This step will start live judging and show the organizer dashboard." },
+  { path: "/live", title: "Begin judging" },
   { path: "/finalists", title: "Finalist selection", pending: "Top teams by main track will appear here after judging." },
 ];
 
@@ -173,8 +174,9 @@ export default function Setup({ pathname, signOut }: {
           <p>Give your hackathon a name, then add buildings, rooms and teams.</p>
           <button className="primary" onClick={() => open("event")}>Create event</button>
         </section> : <>
-          {!editable && <p className="mb-4">This event is {current.status}. Setup is read-only.</p>}
+          {!editable && step.path !== "/live" && <p className="mb-4">This event is {current.status}. Setup is read-only.</p>}
           {step.pending ? <section className="p-5"><h2>{step.title}</h2><p>{step.pending}</p></section> :
+          step.path === "/live" ? <Readiness key={selected} base={base}/> :
           step.path === "/practice" ? <PracticeRound key={selected} base={base} buildings={buildings}/> :
           step.path === "/judges" ? <Judges key={selected} base={base} eventId={current.join_code}
             buildings={buildings} hasMappedTables={tables.length > 0} editable={editable}
