@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import BatchForm, { type Attempt, type Outcome, type Progress } from "../../judge/BatchForm";
 import JudgeWorkspace from "../../judge/JudgeWorkspace";
 import { judgeStatus } from "../../judge/live-status";
-import { api } from "../../../lib/api";
+import { api, ApiError } from "../../../lib/api";
 
 type View = {
   event_name: string; judge_name: string; status: string; paused: boolean;
@@ -26,41 +26,42 @@ export default function OrganizerJudgeView({ base, judgeId, judgeName, onClose, 
   const [ready, setReady] = useState(false);
   const requested = useRef(false);
   const acquiring = useRef(false);
-  const currentBatchId = useRef<string | null>(null);
+  const revision = useRef(0);
+  const editingNotes = useRef(false);
 
   async function acquireBatch() {
     if (acquiring.current) return;
     acquiring.current = true;
+    revision.current++;
+    requested.current = false;
     setBusy(true);
     setError("");
     try {
       const updated = await api<View>(`${base}/live/judges/${judgeId}/batch`, {});
       setView(updated);
       setNotes(updated.attempt?.notes ?? "");
-      currentBatchId.current = updated.attempt?.id ?? null;
-      setSubmitPhase(undefined);
+      requested.current = updated.status === "waiting" || updated.status === "awaiting_submissions";
     } catch (reason) {
       setError((reason as Error).message);
     } finally {
+      setSubmitPhase(undefined);
       acquiring.current = false;
       setBusy(false);
     }
   }
 
   async function refreshPortal() {
-    if (acquiring.current) return;
+    if (acquiring.current || editingNotes.current) return;
+    const token = ++revision.current;
     try {
       const updated = await api<View>(endpoint);
+      if (token !== revision.current || editingNotes.current) return;
       setView(updated);
-      if (updated.attempt?.id !== currentBatchId.current) {
-        currentBatchId.current = updated.attempt?.id ?? null;
-        if (updated.attempt) setNotes(updated.attempt.notes);
-      }
-      if (submitPhase === "fetching") setSubmitPhase(undefined);
-      if (updated.status === "waiting" || updated.status === "awaiting_submissions") requested.current = true;
-      if (requested.current && updated.status === "ready" && !updated.attempt) void acquireBatch();
+      setNotes(updated.attempt?.notes ?? "");
+      if (updated.attempt || updated.paused) requested.current = false;
+      if (requested.current && updated.status === "ready") void acquireBatch();
     } catch (reason) {
-      setError((reason as Error).message);
+      if (token === revision.current) setError((reason as Error).message);
     }
   }
 
@@ -71,6 +72,7 @@ export default function OrganizerJudgeView({ base, judgeId, judgeName, onClose, 
     void refreshPortal();
     const interval = window.setInterval(() => void refreshPortal(), 4000);
     return () => {
+      revision.current++;
       document.body.style.overflow = previousOverflow;
       window.clearInterval(interval);
     };
@@ -80,8 +82,7 @@ export default function OrganizerJudgeView({ base, judgeId, judgeName, onClose, 
     if (submitPhase !== "submitted") return;
     const timer = window.setTimeout(() => {
       setSubmitPhase("fetching");
-      requested.current = true;
-      void refreshPortal().finally(() => setSubmitPhase(undefined));
+      void acquireBatch();
     }, 10000);
     return () => window.clearTimeout(timer);
   }, [submitPhase]);
@@ -91,23 +92,28 @@ export default function OrganizerJudgeView({ base, judgeId, judgeName, onClose, 
     if (!batch) return;
     setBusy(true);
     setError("");
+    revision.current++;
+    acquiring.current = true;
     const payload: SavedProgress = { ...progress, notes };
     const path = `${base}/live/judges/${judgeId}/batches/${batch.id}`;
     try {
-      const updated = await api<{ judge_name: string; attempt: View["attempt"] }>(
+      const updated = await api<Pick<View, "status" | "attempt">>(
         path + (submit ? "/submit" : ""), payload, submit ? undefined : "PATCH",
       );
-      setView(previous => previous ? { ...previous, attempt: updated.attempt, status: "judging" } : previous);
+      setView(previous => previous ? { ...previous, attempt: submit ? null : updated.attempt, status: updated.status } : previous);
       setNotes(updated.attempt?.notes ?? "");
-      currentBatchId.current = updated.attempt?.id ?? null;
+      editingNotes.current = false;
       if (submit) {
-        setSubmitPhase("submitted");
+        setSubmitPhase(updated.status === "workload_limit" ? undefined : "submitted");
         onUpdated();
       }
     } catch (reason) {
       setError((reason as Error).message);
+      if (reason instanceof ApiError && reason.status === 409) editingNotes.current = false;
+      acquiring.current = false;
       void refreshPortal();
     } finally {
+      acquiring.current = false;
       setBusy(false);
     }
   }
@@ -151,7 +157,10 @@ export default function OrganizerJudgeView({ base, judgeId, judgeName, onClose, 
       </section>}
       {!submitPhase && attempt && progress && <BatchForm key={attempt.id} attempt={attempt} progress={progress}
         editable={view?.status === "judging"} disabled={busy} submitLabel="Submit batch for judge" confirmVisits
-        notes={{ value: notes, dirty: notes !== attempt.notes, onChange: setNotes }}
+        notes={{ value: notes, dirty: notes !== attempt.notes, onChange: value => {
+          editingNotes.current = value !== attempt.notes;
+          setNotes(value);
+        } }}
         onSave={(value, submit = false) => void save(value, submit)}/>}
       {view?.status === "workload_limit" && !attempt && <section className="p-6 text-center" role="status">
         <div className="mx-auto mb-4 flex size-12 items-center justify-center rounded-full bg-orange-100 text-xl font-bold text-orange-800" aria-hidden="true">✓</div>

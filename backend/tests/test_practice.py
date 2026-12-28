@@ -214,7 +214,7 @@ def test_readiness_requires_buildings_and_usable_codes(rehearsal):
     assert ready["ready"] and ready["blockers"] == []
     assert ready["judges_with_usable_codes"] == 3
     assert ready["staffed_judges"] == 2
-    assert {issue["code"] for issue in ready["warnings"]} == {"building_few_judges"}
+    assert {issue["code"] for issue in ready["warnings"]} == {"building_few_judges", "building_partial_batch"}
     assert "encrypted_code" not in ready and "code_digest" not in ready
 
 

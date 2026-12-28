@@ -1,4 +1,4 @@
-"""Live judging with a table-order allocator and transactional reservations."""
+"""Live judging with batch selection and transactional reservations."""
 
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
@@ -52,8 +52,10 @@ class EventBatches:
                 self.by_building[team.building_id].append(team)
 
         self.active = {}
+        self.history = []
         self.last = {}
         self.completed = Counter()
+        self.batch_numbers = {}
         self.submitted = Counter()
         self.pending = Counter()
         self.points = Counter()
@@ -65,6 +67,9 @@ class EventBatches:
                                   .order_by(LiveBatch.assigned_at, LiveBatch.id)).unique()
         for batch in batches:
             self.last[batch.judge_id] = batch
+            self.batch_numbers[batch.id] = self.completed[batch.judge_id] + 1
+            if batch.state != "abandoned":
+                self.history.append(batch)
             if batch.state == "active":
                 self.active[batch.judge_id] = batch
             if batch.state == "submitted":
@@ -100,12 +105,12 @@ class EventBatches:
             return "not_checked_in"
         if judge.building_id is None:
             return "needs_building"
+        if self.completed[judge.id] >= self.event.max_batches_per_judge:
+            return "workload_limit"
         teams = self.by_building.get(judge.building_id, ())
         remaining = [team for team in teams if self.submitted[team.id] < REVIEWS_PER_TEAM]
         if teams and not remaining:
             return "building_complete"
-        if self.completed[judge.id] >= self.event.max_batches_per_judge:
-            return "workload_limit"
         eligible = self.candidates(judge) if candidates is None else candidates
         if len(eligible) >= STANDARD_BATCH_SIZE:
             return "ready"
@@ -132,7 +137,7 @@ class EventBatches:
     def batch_view(self, batch: LiveBatch):
         visits = batch.visits
         return {
-            "id": batch.id, "batch_number": self.completed[batch.judge_id] + 1,
+            "id": batch.id, "batch_number": self.batch_numbers.get(batch.id, self.completed[batch.judge_id] + 1),
             "state": batch.state, "version": batch.version, "notes": batch.notes,
             "organizer_entered": batch.organizer_updated_by is not None,
             "assigned_at": batch.assigned_at, "submitted_at": batch.ended_at if batch.state == "submitted" else None,
@@ -310,7 +315,13 @@ def assign_batch(session: Session, event: Event, judge: Judge):
         Candidate(team.team_number, team.table_number, data.submitted[team.id], data.pending[team.id])
         for team in eligible
     ]
-    selected = select_batch(candidates, STANDARD_BATCH_SIZE)
+    # Only teams currently eligible in this building can overlap a new batch.
+    eligible_ids = {team.id for team in eligible}
+    history = [
+        [data.teams[v.team_id].team_number for v in batch.visits if v.team_id in eligible_ids]
+        for batch in data.history
+    ]
+    selected = select_batch(candidates, STANDARD_BATCH_SIZE, history)
     by_number = {team.team_number: team for team in eligible}
     if (len(selected) != STANDARD_BATCH_SIZE or len(set(selected)) != STANDARD_BATCH_SIZE
             or not set(selected).issubset(by_number)):
@@ -348,9 +359,16 @@ def write_batch(event_id: UUID, batch_id: UUID, data: LiveProgress, session: Ses
         if batch.judge_id != judge.id:
             raise HTTPException(404, "Batch not found for this judge.")
         if submit and batch.state == "submitted":
+            # A lost response can cause a legitimate retry. A different ballot
+            # from a second device must never look like a successful submission.
+            state = EventBatches(session, event)
+            saved = state.batch_view(batch)
+            if (data.outcomes != saved["outcomes"] or data.ranking != saved["ranking"]
+                    or (data.notes is not None and data.notes != saved["notes"])):
+                raise HTTPException(409, "This batch was already submitted with different results.")
             if organizer is not None:
-                return {"judge_name": judge.name, "attempt": EventBatches(session, event).batch_view(batch)}
-            return EventBatches(session, event).judge_view(judge)
+                return {"judge_name": judge.name, "attempt": saved, "status": state.judge_status(judge)}
+            return state.judge_view(judge)
         if event.status != "live" or batch.state != "active":
             raise HTTPException(409, "This batch is closed for edits. Reload your judging status.")
         if data.version != batch.version:
@@ -381,7 +399,7 @@ def write_batch(event_id: UUID, batch_id: UUID, data: LiveProgress, session: Ses
         session.flush()
         state = EventBatches(session, event)
         if organizer is not None:
-            return {"judge_name": judge.name, "attempt": state.batch_view(batch)}
+            return {"judge_name": judge.name, "attempt": state.batch_view(batch), "status": state.judge_status(judge)}
         return state.judge_view(judge)
 
 

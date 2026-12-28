@@ -70,6 +70,14 @@ def building_issues(building: BuildingReadiness, blockers: list[Issue], warnings
             message=f"{building.name} has {building.active_teams} of the {STANDARD_BATCH_SIZE} active teams "
                     "needed for a standard batch.",
         ))
+    remainder = building.required_reviews % STANDARD_BATCH_SIZE
+    if building.active_teams >= STANDARD_BATCH_SIZE and remainder:
+        warnings.append(Issue(
+            code="building_partial_batch", section="teams", building_id=building.id,
+            message=f"{building.name} needs {building.required_reviews} reviews. With full attendance, "
+                    f"batches of {STANDARD_BATCH_SIZE} leave at least {remainder} reviews unassigned. "
+                    "Plan a manual review of incomplete teams before choosing finalists.",
+        ))
     if 0 < building.checked_in_judges < REVIEWS_PER_TEAM:
         warnings.append(Issue(
             code="building_few_judges", section="judges", building_id=building.id,

@@ -44,6 +44,8 @@ def test_live_late_arrivals_and_relocations(rehearsal):
     assert owner.patch(path, json={"checked_in": True}).is_success
     client = browser()
     assert r.redeem(client, code).is_success
+    # Keep exactly five eligible teams so the late project is guaranteed a visit.
+    assert owner.post(base + "/live/teams/" + teams[5]["id"] + "/pause", json={"paused": True}).is_success
     batch = client.post(base + "/live/judge/batch").json()["attempt"]
     assert batch["projects"][0]["name"] == "Late project"
     batch_path = base + "/live/judge/batches/" + batch["id"]
@@ -109,15 +111,19 @@ def test_live_orders_batches_and_abandon_pauses_and_releases(rehearsal):
     team_ids = {team["table_number"]: team["id"] for team in team_rows}
     assert r.owner.post(live + f"/teams/{team_ids[2]}/pause", json={"paused": True}).is_success
     first = alice.post(live + "/judge/batch").json()["attempt"]
-    assert tables(first) == [1, 3, 4, 5, 6]
+    # Several consecutive five-table groups tie for the shortest walk.
+    first_tables = tables(first)
+    assert first_tables == list(range(first_tables[0], first_tables[0] + 5)) and first_tables[0] >= 3
     assert alice.post(live + "/judge/batch").json()["attempt"]["id"] == first["id"]
     other = second.post(live + "/judge/batch").json()["attempt"]
-    assert tables(other) == [7, 8, 9, 10, 11]
+    remaining = set(team_ids) - {2} - set(first_tables)
+    assert len(set(tables(other))) == 5 and set(tables(other)) <= remaining
     assert third.post(live + "/judge/batch").json()["status"] == "waiting"
 
     first_path = live + "/judge/batches/" + first["id"]
     assert second.patch(first_path, json={"version": 0, "outcomes": [None] * 5, "ranking": []}).status_code == 404
-    assert r.owner.post(live + f"/teams/{team_ids[3]}/pause", json={"paused": True}).is_success
+    evaluated, absent = first_tables[:2]
+    assert r.owner.post(live + f"/teams/{team_ids[absent]}/pause", json={"paused": True}).is_success
     assert tables(alice.get(live + "/judge").json()["attempt"]) == tables(first)
     draft = {
         "version": 0, "outcomes": ["evaluated", "absent", None, None, None], "ranking": [],
@@ -128,8 +134,8 @@ def test_live_orders_batches_and_abandon_pauses_and_releases(rehearsal):
     dashboard = r.owner.get(live + "/dashboard").json()
     assert dashboard["event_status"] == "live"
     assert next(j for j in dashboard["judges"] if j["id"] == r.alice)["batch"]["resolved"] == 2
-    assert next(t for t in dashboard["teams"] if t["table"] == 1)["pending"] == 1
-    assert next(t for t in dashboard["teams"] if t["table"] == 3)["availability"] == "paused"
+    assert next(t for t in dashboard["teams"] if t["table"] == evaluated)["pending"] == 1
+    assert next(t for t in dashboard["teams"] if t["table"] == absent)["availability"] == "paused"
 
     abandon = live + f"/judges/{r.alice}/abandon"
     assert r.owner.post(abandon, json={"batch_id": other["id"]}).status_code == 404
@@ -142,7 +148,7 @@ def test_live_orders_batches_and_abandon_pauses_and_releases(rehearsal):
     after = r.owner.get(live + "/dashboard").json()
     assert all(team["pending"] == team["points"] == 0 for team in after["teams"])
     new = third.post(live + "/judge/batch").json()["attempt"]
-    assert tables(new) == [1, 4, 5, 6, 12]
+    assert tables(new) == sorted(set(team_ids) - {2, absent} - set(tables(other)))
     assert r.owner.post(live + f"/judges/{r.alice}/pause", json={"paused": False}).is_success
     assert r.owner.post(abandon, json={"batch_id": first["id"]}).is_success
     assert not alice.get(live + "/judge").json()["paused"]
@@ -160,6 +166,10 @@ def test_live_submission_scores_once_and_caps_three_reviews(rehearsal):
     _, fourth = check_in(r, "Fourth")
     assert r.owner.post(live + "/start").is_success
 
+    # Force all three reviewers to visit the same five teams for the cap check.
+    sixth = next(t for t in r.owner.get(r.base + "/teams").json() if t["table_number"] == 6)
+    pause_sixth = live + "/teams/" + sixth["id"] + "/pause"
+    assert r.owner.post(pause_sixth, json={"paused": True}).is_success
     clients = [alice, second, third]
     second_batch_id = None
     for index, judge in enumerate(clients):
@@ -188,6 +198,7 @@ def test_live_submission_scores_once_and_caps_three_reviews(rehearsal):
 
     assert r.owner.post(live + f"/judges/{judge2_id}/abandon", json={"batch_id": second_batch_id}).status_code == 409
     assert second.post(live + "/judge/batch").json()["status"] == "paused"
+    assert r.owner.post(pause_sixth, json={"paused": False}).is_success
     assert fourth.post(live + "/judge/batch").json()["status"] == "insufficient_teams"
     rows = r.owner.get(live + "/dashboard").json()["teams"]
     assert [team["submitted"] for team in rows] == [3, 3, 3, 3, 3, 0]
@@ -234,3 +245,52 @@ def test_live_batch_notes_are_persisted_and_visit_outcomes_are_final(rehearsal):
     entry, = r.owner.get(live + "/batch-log").json()
     assert entry["id"] == batch["id"]
     assert entry["state"] == "submitted" and entry["notes"] == draft["notes"]
+
+
+def test_waiting_judge_can_visit_evaluated_team_but_not_absent_team(rehearsal):
+    r = rehearsal
+    add_tables(r, 9)
+    live = r.base + "/live"
+    alice = r.judge(r.alice)
+    _, second = check_in(r, "Second")
+    assert r.issue(r.brad).is_success
+    assert r.owner.post(live + "/start").is_success
+    first = alice.post(live + "/judge/batch").json()["attempt"]
+    absent, evaluated = tables(first)[:2]
+    path = live + "/judge/batches/" + first["id"]
+    assert second.post(live + "/judge/batch").json()["status"] == "waiting"
+    draft = {"version": 0, "ranking": [], "outcomes": ["absent"] + [None] * 4}
+    assert alice.patch(path, json=draft).is_success
+    assert second.post(live + "/judge/batch").json()["attempt"] is None
+    draft.update(version=1, outcomes=["absent", "evaluated"] + [None] * 3)
+    assert alice.patch(path, json=draft).is_success
+    other = second.post(live + "/judge/batch").json()["attempt"]
+    assert set(tables(other)) & set(tables(first)) == {evaluated}
+
+    def availability():
+        teams = r.owner.get(live + "/dashboard").json()["teams"]
+        return next(t["availability"] for t in teams if t["table"] == absent)
+
+    assert availability() == "absent_held"
+    draft.update(version=2, outcomes=["absent"] + ["evaluated"] * 4, ranking=[2, 3, 4])
+    assert alice.post(path + "/submit", json=draft).is_success
+    assert availability() == "available"
+
+
+def test_limit_wins_when_last_submission_also_finishes_building(rehearsal):
+    r = rehearsal
+    live = r.base + "/live"
+    clients = [r.judge(r.alice), check_in(r, "Second")[1], check_in(r, "Third")[1]]
+    assert r.issue(r.brad).is_success
+    with contextmanager(app.dependency_overrides[get_session])() as session, session.begin():
+        event = UUID(r.base.split("/")[-1])
+        session.execute(update(Event).where(Event.id == event).values(max_batches_per_judge=1))
+        session.execute(update(Team).where(Team.event_id == event, Team.table_number == 6).values(status="paused"))
+    assert not r.owner.get(r.base + "/readiness").json()["warnings"]
+    assert r.owner.post(live + "/start").is_success
+    for client in clients:
+        batch = client.post(live + "/judge/batch").json()["attempt"]
+        payload = {"version": 0, "outcomes": ["evaluated"] * 5, "ranking": [1, 2, 3]}
+        result = client.post(live + "/judge/batches/" + batch["id"] + "/submit", json=payload)
+        assert result.json()["status"] == "workload_limit"
+    assert all(c.get(live + "/judge").json()["status"] == "workload_limit" for c in clients)

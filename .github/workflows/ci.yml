@@ -59,6 +59,8 @@ jobs:
 
       - name: Run backend tests
         working-directory: backend
+        env:
+          RUN_EVENT_REHEARSAL: "1"
         run: python -m pytest -q
 
       - name: Set up Node.js
@@ -71,6 +73,10 @@ jobs:
       - name: Install frontend dependencies
         working-directory: frontend
         run: npm ci
+
+      - name: Test finalist standings
+        working-directory: frontend
+        run: node --test tests/*.test.mjs
 
       - name: Check frontend types
         working-directory: frontend

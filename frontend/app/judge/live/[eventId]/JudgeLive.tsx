@@ -45,8 +45,11 @@ export default function JudgeLive({ eventId }: { eventId: string }) {
     else setError((error as Error).message);
   }, []);
 
+  // Keep the version that the author saw while editing. A background
+  // refresh must not silently rebase their notes onto another device's edit.
+  const editingNotes = notes && notes.batchId === view?.attempt?.id && notes.value !== view.attempt.notes;
   useEffect(() => {
-    if (busy || signedOut) return;
+    if (busy || signedOut || editingNotes) return;
     let active = true;
     let inFlight = false;
     async function refresh() {
@@ -77,7 +80,7 @@ export default function JudgeLive({ eventId }: { eventId: string }) {
     void refresh();
     const interval = window.setInterval(refresh, 5000);
     return () => { active = false; window.clearInterval(interval); };
-  }, [base, busy, eventId, receiveView, router, signedOut]);
+  }, [base, busy, editingNotes, eventId, receiveView, router, signedOut]);
 
   useEffect(() => {
     if (!newBatchNotice) return;
@@ -134,6 +137,7 @@ export default function JudgeLive({ eventId }: { eventId: string }) {
     } catch (error) {
       if (error instanceof ApiError && error.status === 409) {
         setRetry(undefined);
+        setNotes(undefined);
         setRequested(false);
         try {
           receiveView(await api<View>(base));
@@ -174,6 +178,7 @@ export default function JudgeLive({ eventId }: { eventId: string }) {
       <div className="mx-auto mb-4 flex size-12 items-center justify-center rounded-full bg-orange-100 text-xl font-bold text-orange-800" aria-hidden="true">
         ✓
       </div>
+      {error && <p role="alert" className="text-red-800!">{error}</p>}
       <h1>Congratulations!</h1>
       <p className="mt-3">You have met the specified batch limit.</p>
       <p className="mt-2">Thank you so much for volunteering to judge!</p>

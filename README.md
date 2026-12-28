@@ -59,15 +59,17 @@ For a fresh installation, generate a key with `python -c 'from cryptography.fern
 
 ### Live judging
 
-Close practice, resolve the checklist in **Begin judging**, and select **Start live judging**. Judges request batches from their portal. Each batch takes the five lowest-numbered eligible tables in the judge's building.
+Close practice, resolve the checklist in **Begin judging**, and select **Start live judging**. Judges request batches of five eligible teams in their building, displayed in table order.
 
 Use the **Judges** and **Teams** views to monitor progress and pause or resume assignments. Pausing preserves existing work. **Abandon batch** releases the remaining reservations, discards that batch's pending reviews, and pauses the judge.
 
 ### Batch selector
 
+See [How the batch optimizer chooses five teams](docs/batch-optimizer.md) for a worked example and a walkthrough of the C++ search.
+
 Edit [selector.cpp](backend/optimizer/selector.cpp) to change the selection policy. Both judge and organizer requests use the same selector. Python supplies eligible teams in table order and checks the result before reserving teams. Each [candidate](backend/optimizer/selector.hpp) has a stable event-local team number, current table number, submitted review count and pending review count. Return five distinct **team numbers** in visit order for a five-team request.
 
-The current selector takes the first five eligible teams. Python uses the same policy when the extension is absent. CI builds the extension before running backend tests.
+The selector shortlists up to 20 teams with the fewest submitted plus pending reviews, shuffling ties. It compares every five-team combination by total review load, then the number of repeated team pairs across active and submitted batches, then the span between table numbers. Exact ties are random. Python uses the same policy when the extension is absent. CI builds the extension before running backend tests.
 
 From the repository root, with a C++20 compiler installed, run
 
