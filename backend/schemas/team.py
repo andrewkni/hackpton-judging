@@ -1,6 +1,8 @@
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, PositiveInt
+from pydantic import BaseModel, ConfigDict, Field, PositiveInt
+from typing import Annotated
+from pydantic import StringConstraints
 
 from schemas.venue import Name
 
@@ -10,6 +12,8 @@ class TeamCreate(BaseModel):
     room_id: UUID
     project_name: Name
     main_track: str | None = None
+    devpost_url: Annotated[str, StringConstraints(strip_whitespace=True, max_length=1500)] | None = None
+    sponsors: list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]] = Field(default_factory=list)
     table_number: PositiveInt
     description: str | None = None
 

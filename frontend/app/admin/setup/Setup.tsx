@@ -48,7 +48,14 @@ export default function Setup({ pathname, signOut }: {
   const current = events.find(e => e.id === selected);
   const editable = current?.status === "setup";
   const live = current?.status === "live";
-  const tracks = Array.from(new Set(teams.map(t => t.main_track?.trim() || "").filter(Boolean))).sort();
+  const tracks = Array.from(new Set([
+    ...(current?.main_tracks ?? []),
+    ...teams.map(t => t.main_track?.trim() || ""),
+  ].filter(Boolean))).sort();
+  const sponsorTracks = Array.from(new Set([
+    ...(current?.sponsor_tracks ?? []),
+    ...teams.flatMap(t => t.sponsors),
+  ].filter(Boolean))).sort();
   const base = "/" + selected;
 
   async function load(id?: string) {
@@ -117,10 +124,16 @@ export default function Setup({ pathname, signOut }: {
       } else if (action === "room") {
         await api(base + "/buildings/" + building + "/rooms", fields);
       } else {
-        await api(base + "/teams", {
-          ...fields, room_id: available.find(t=>t.table_number===Number(fields.table_number))?.room_id, table_number: Number(fields.table_number),
+        const tableNumber = Number(fields.table_number);
+        const table = available.find(t => t.table_number === tableNumber);
+        if (!table) throw new Error("Select an available table.");
+        const teamData = {
+          ...fields, main_track: fields.main_track || null, devpost_url: fields.devpost_url || null,
+          room_id: table.room_id, table_number: tableNumber,
           description: fields.description || null,
-        });
+          sponsors: new FormData(e.currentTarget).getAll("sponsors"),
+        };
+        await api(base + "/teams", teamData);
       }
       dialog.current?.close();
       setNotice({event:"Event created", building:"Building added", room:"Room added", team:"Team registered"}[action]);
@@ -148,7 +161,7 @@ export default function Setup({ pathname, signOut }: {
       </div>
       <button type="button" onClick={signOut}>Sign out</button>
     </div></header>
-    <main className={`setup-workspace wrap relative z-10 py-7 ${step.path === "/judges" ? "judge-workspace" : ""} ${step.path === "" ? "settings-workspace" : ""}`}>
+    <main className={`setup-workspace wrap relative z-10 py-7 ${step.path === "/judges" ? "judge-workspace" : ""}`}>
       <div className="setup-heading mb-7 flex flex-wrap items-end justify-between gap-4 border-b border-slate-200 pb-5">
         <div className="min-w-0 wrap-anywhere"><p className="mb-1 text-xs font-semibold uppercase tracking-wider text-slate-500">Organizer workspace</p>
           <h1>{loading ? <span aria-hidden="true" className="inline-block h-10 w-52 animate-pulse rounded bg-slate-200 align-middle"/> : current?.name ?? "Event setup"}</h1>
@@ -206,6 +219,8 @@ export default function Setup({ pathname, signOut }: {
             buildings={buildings} hasMappedTables={tables.length > 0} editable={editable}
             live={live}/> :
           step.path === "" ? <HackathonSettings key={selected} event={current}
+            importedMainTracks={Array.from(new Set(teams.map(team => team.main_track?.trim()).filter((track): track is string => !!track))).sort()}
+            importedSponsorTracks={Array.from(new Set(teams.flatMap(team => team.sponsors.map(track => track.trim())).filter(Boolean))).sort()}
             onSaved={updated => setEvents(previous => previous.map(event => event.id === updated.id ? updated : event))}/> :
           step.path === "/venues" ? <>
             <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
@@ -272,10 +287,17 @@ export default function Setup({ pathname, signOut }: {
         {action !== "team" ? <label>{action === "event" ? "Event" : action === "building" ? "Building" : "Room"} name
           <input name="name" required maxLength={100}/></label> : <>
           <label>Project name<input name="project_name" required maxLength={100}/></label>
-          {live && <label>Main track<select name="main_track" required defaultValue="">
-            <option value="">{tracks.length ? "Select a main track" : "No main tracks available"}</option>
+          <label>Main track<select name="main_track" required={live} defaultValue="">
+            <option value="">No main track</option>
             {tracks.map(track => <option key={track} value={track}>{track}</option>)}
-          </select></label>}
+          </select></label>
+          <label>Devpost link (optional)<input name="devpost_url" type="url" placeholder="https://devpost.com/software/…"/></label>
+          {!!sponsorTracks.length && <fieldset className="grid gap-2">
+            <legend className="mb-2 text-sm font-semibold">Sponsor tracks (optional)</legend>
+            {sponsorTracks.map(track => <label key={track} className="sponsor-track-option font-normal">
+              <input type="checkbox" name="sponsors" value={track}/><span>{track}</span>
+            </label>)}
+          </fieldset>}
           <label>Table number<select name="table_number" required defaultValue="">
             <option value="">Select an available table</option>
             {available.map(t => <option key={t.table_number} value={t.table_number}>

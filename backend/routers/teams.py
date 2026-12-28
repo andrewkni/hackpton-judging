@@ -2,13 +2,15 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select, func, update
+from sqlalchemy import delete
 from pydantic import BaseModel, PositiveInt
 from sqlalchemy.orm import Session
 
 from database import get_session
-from models.team import Team
+from models.team import SponsorEntry, Team
 from models.venue import Room, VenueTable
 from routers.venues import check_table_moves, require_event
+from routers.devpost import canonical_url
 from schemas.team import TeamCreate, TeamResponse
 
 router = APIRouter(prefix="/api/events/{event_id}/teams", tags=["Teams"])
@@ -33,12 +35,21 @@ def get_team(event_id: UUID, team_id: UUID, session: Session = Depends(get_sessi
 def create_team(event_id: UUID, data: TeamCreate, session: Session = Depends(get_session)):
     with session.begin():
         event = require_event(session, event_id, editing=True, allow_live=True)
-        if event.status == "live":
-            tracks = session.scalars(select(Team.main_track).where(Team.event_id == event_id).distinct())
-            if not data.main_track or data.main_track not in {t.strip() for t in tracks if t and t.strip()}:
-                raise HTTPException(422, "Select an existing main track for this event.")
-        elif data.main_track is not None:
-            raise HTTPException(422, "Manual track selection is only available during live judging.")
+        tracks = set(event.main_tracks or [])
+        tracks.update(t.strip() for t in session.scalars(
+            select(Team.main_track).where(Team.event_id == event_id).distinct()
+        ) if t and t.strip())
+        sponsor_tracks = set(event.sponsor_tracks or [])
+        for team in session.scalars(select(Team).where(Team.event_id == event_id)):
+            sponsor_tracks.update(team.sponsors)
+        if data.main_track is not None and data.main_track not in tracks:
+            raise HTTPException(422, "Select a main track configured for this event.")
+        if event.status == "live" and not data.main_track:
+            raise HTTPException(422, "Select a main track for a team added during live judging.")
+        if data.devpost_url is not None and (not data.main_track or not canonical_url(data.devpost_url)):
+            raise HTTPException(422, "Enter a valid Devpost project link and select its main track.")
+        if any(sponsor not in sponsor_tracks for sponsor in data.sponsors):
+            raise HTTPException(422, "Select sponsor tracks configured for this event.")
         room = session.get(Room, data.room_id)
         if room is None or room.event_id != event_id:
             raise HTTPException(404, "Room not found in this event")
@@ -53,7 +64,11 @@ def create_team(event_id: UUID, data: TeamCreate, session: Session = Depends(get
             raise HTTPException(409, "Table is not mapped to this room")
 
         last = session.scalar(select(func.max(Team.team_number)).where(Team.event_id == event_id))
-        team = Team(event_id=event_id, team_number=(last or 0) + 1, **data.model_dump(exclude={"room_id"}))
+        values = data.model_dump(exclude={"room_id", "sponsors"})
+        if values["devpost_url"]:
+            values["devpost_url"] = canonical_url(values["devpost_url"])
+        team = Team(event_id=event_id, team_number=(last or 0) + 1, **values)
+        team.entries = [SponsorEntry(track=sponsor) for sponsor in sorted(set(data.sponsors))]
         session.add(team)
     return team
 
@@ -144,6 +159,15 @@ def clear_tables(event_id: UUID, session: Session = Depends(get_session)):
             .values(table_number=None, table_override=False)
         )
     return {"cleared": result.rowcount}
+
+
+@router.delete("/delete-all")
+def delete_all_teams(event_id: UUID, session: Session = Depends(get_session)):
+    with session.begin():
+        event = require_event(session, event_id, editing=True)
+        count = session.scalar(select(func.count()).select_from(Team).where(Team.event_id == event_id)) or 0
+        session.execute(delete(Team).where(Team.event_id == event_id))
+    return {"deleted": count}
 
 
 @router.delete("/{team_id}")

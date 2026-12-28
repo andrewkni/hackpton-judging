@@ -104,6 +104,20 @@ export default function Roster({base, teams, tables, availableTables, rooms, edi
           {!assigning && <p className="text-sm text-slate-600">{availableTables} tables available · <Link className="underline" href="/admin/setup/venues" scroll={false}>Edit table map</Link></p>}
         </div>
         <div className="flex flex-wrap gap-2">
+          {editable && !!teams.length && <button type="button" className="border-red-200! text-red-700 hover:bg-red-50"
+            disabled={busy || changes > 0 || assigning || !!preview} onClick={async () => {
+              if (!window.confirm(`Delete all ${teams.length} teams? This cannot be undone.`)) return;
+              setBusy(true);
+              setError("");
+              try {
+                const result = await api<{ deleted: number }>(base + "/teams/delete-all", undefined, "DELETE");
+                onSaved(`Deleted ${result.deleted} teams`);
+              } catch (e) {
+                setError((e as Error).message);
+              } finally {
+                setBusy(false);
+              }
+            }}>Delete all teams</button>}
           {!!teams.length && <input type="search" aria-label="Search teams" placeholder="Search roster" value={search} onChange={e=>setSearch(e.target.value)}/>}
           {(editable || live) && !assigning && <button disabled={busy || !!changes || assigned >= tables.length} onClick={onRegister}>+ Register team</button>}
         </div>

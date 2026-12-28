@@ -1,6 +1,7 @@
 from uuid import UUID
 
 from sqlalchemy import CheckConstraint, ForeignKey, ForeignKeyConstraint, UniqueConstraint, func, text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from models import Base
@@ -17,6 +18,8 @@ class Event(Base):
     status: Mapped[str] = mapped_column(server_default="setup")
     max_batches_per_judge: Mapped[int] = mapped_column(server_default="5")
     target_reviews_per_team: Mapped[int] = mapped_column(server_default="4")
+    main_tracks: Mapped[list[str]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+    sponsor_tracks: Mapped[list[str]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
 
     __table_args__ = (
         CheckConstraint("status IN ('setup', 'live', 'closed')"),

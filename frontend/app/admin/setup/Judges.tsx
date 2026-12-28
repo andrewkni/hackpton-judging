@@ -337,12 +337,12 @@ export default function Judges({ base, eventId, buildings, hasMappedTables, edit
       <div className="flex flex-wrap items-baseline gap-x-4 gap-y-0.5">
         <h2>Judges &amp; check-in</h2>
         <p className="tabular-nums">{loading ? "Loading judge roster…" : `${displayedCheckIns} of ${judges.length} checked in`}</p>
-        {live && <p className="text-sm">Live judging · Finish active batches before moving or checking out judges.</p>}
         <p>Event ID <strong className="font-mono">{eventId}</strong></p>
         {editable && <p className="sr-only" role="status">
           {pending > 0 ? "Saving changes…" : !loading && "Edits save automatically"}
         </p>}
       </div>
+      {live && <p className="text-sm">Live judging · Finish active batches before moving or checking out judges.</p>}
       {(editable || canIssueCodes) && <div className="grid gap-1">
         <div className="judge-toolbar flex flex-wrap gap-1.5">
           {canIssueCodes && <button type="button" disabled={busy || loading || !judges.length}

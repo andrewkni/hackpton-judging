@@ -1,5 +1,5 @@
 export type Named = { id: string; name: string };
-export type JudgingEvent = Named & { status: string; join_code: string; max_batches_per_judge: number; target_reviews_per_team: number };
+export type JudgingEvent = Named & { status: string; join_code: string; max_batches_per_judge: number; target_reviews_per_team: number; main_tracks: string[]; sponsor_tracks: string[] };
 export type Room = Named & { building_id: string };
 export type Team = {
   id: string;

@@ -17,6 +17,8 @@ button:disabled { opacity: .5; cursor: default; }
 :focus-visible { outline: 3px solid #bd500c; outline-offset: 2px; }
 label { display: grid; gap: 6px; font-weight: 600; font-size: 14px; }
 label :is(input,textarea,select) { width:100%; min-width:0; font-size:16px; font-weight:400; }
+.sponsor-track-option { display:flex; align-items:center; gap:8px; }
+.sponsor-track-option input[type="checkbox"] { width:16px; min-width:16px; min-height:16px; flex:none; accent-color:#ea580c; }
 dialog { color: inherit; width: min(450px,92%); margin: auto; padding:24px; }
 dialog::backdrop { background:#14213566; }
 th,td { text-align:left; padding:14px 22px; border-top:1px solid #e5e8ed; white-space:nowrap; }
@@ -29,6 +31,7 @@ input.table-cell-input { width: 6rem; min-height: 36px; padding: 6px 10px; font-
 input.table-cell-input[aria-invalid="true"] { border-color: #c62c32; color: #991b1b; }
 .roster-table { table-layout: fixed; }
 .roster-table th, .roster-table td { padding: 12px 14px; white-space: normal; }
+.roster-table th:first-child, .roster-table td:first-child { padding-left: 32px; }
 .roster-table .table-project { overflow-wrap: anywhere; }
 .roster-table button.trash { width: 36px; padding: 6px; }
 
@@ -77,7 +80,6 @@ html:has(.setup-workspace) { scrollbar-gutter: stable; }
   .setup-workspace > .setup-columns { flex: 1; min-height: 0; grid-template-rows: minmax(0, 1fr); }
   .setup-workspace aside { position: static; max-height: 100%; overflow-y: auto; }
   .setup-content { min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; scrollbar-gutter: stable; }
-  .settings-workspace .setup-content { overflow-y: clip; scrollbar-gutter: auto; }
   .judge-workspace .setup-content { display: flex; flex-direction: column; }
   .judge-workspace .setup-content:has(.judge-panel) { overflow: clip; scrollbar-gutter: auto; }
   .judge-panel { display: flex; flex-direction: column; min-height: 0; flex: 1; }
