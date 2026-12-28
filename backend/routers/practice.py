@@ -78,7 +78,7 @@ def set_round(event_id: UUID, setting: RoundSetting, session: Session = Depends(
 def judge_context(session: Session, event_id: UUID, request: Request):
     event = session.get(Event, event_id, with_for_update=True)
     judge = judge_session(session, request, event_id, datetime.now(timezone.utc))
-    if event is None or judge is None:
+    if event is None or event.archived or judge is None:
         raise HTTPException(401, "Sign in with the event ID and your personal code.")
     practice = session.get(PracticeRound, event_id)
     is_open = bool(practice and practice.is_open and event.status == "setup" and judge.building_id)

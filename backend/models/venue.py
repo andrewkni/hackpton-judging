@@ -16,6 +16,7 @@ class Event(Base):
         unique=True, server_default=text("upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 10))")
     )
     status: Mapped[str] = mapped_column(server_default="setup")
+    archived: Mapped[bool] = mapped_column(server_default=text("false"))
     max_batches_per_judge: Mapped[int] = mapped_column(server_default="5")
     target_reviews_per_team: Mapped[int] = mapped_column(server_default="4")
     main_tracks: Mapped[list[str]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))

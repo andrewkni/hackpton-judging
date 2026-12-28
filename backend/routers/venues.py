@@ -1,5 +1,7 @@
 from models.team import Team
-from models.live import LiveBatch, LiveVisit
+from models.live import BatchCorrection, LiveBatch, LiveVisit
+from models.judge import Judge
+from models.practice import PracticeRound
 from models.organizer import OrganizerEvent
 from auth import OrganizerAccess, require_organizer
 from uuid import UUID
@@ -11,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from database import get_session
 from models.venue import Building, Event, Room, VenueTable
-from schemas.venue import BuildingResponse, EventResponse, EventSettings, NamedInput, RoomResponse, TableLocation, TableMove
+from schemas.venue import ArchiveSetting, BuildingResponse, EventResponse, EventSettings, NamedInput, RoomResponse, TableLocation, TableMove
 
 router = APIRouter(prefix="/api/events", tags=["Event setup"])
 
@@ -20,6 +22,8 @@ def require_event(session: Session, event_id: UUID, *, editing=False, allow_live
     event = session.get(Event, event_id, with_for_update=editing)
     if event is None:
         raise HTTPException(404, "Event not found")
+    if event.archived:
+        raise HTTPException(409, "Restore this event from Events first.")
     if editing and event.status != "setup" and not (allow_live and event.status == "live"):
         raise HTTPException(409, "Event setup is closed")
     return event
@@ -40,9 +44,48 @@ def check_table_moves(session: Session, event: Event, numbers: set[int]):
 
 
 @router.get("", response_model=list[EventResponse])
-def list_events(session: Session = Depends(get_session), access: OrganizerAccess = Depends(require_organizer)):
-    statement = select(Event).where(Event.id.in_(access.events)).order_by(Event.name)
+def list_events(session: Session = Depends(get_session), access: OrganizerAccess = Depends(require_organizer),
+                include_archived: bool = False):
+    statement = select(Event).where(Event.id.in_(access.events)).order_by(Event.name, Event.id)
+    if not include_archived:
+        statement = statement.where(~Event.archived)
     return session.scalars(statement).all()
+
+
+def managed_event(session: Session, event_id: UUID, access: OrganizerAccess):
+    event = session.get(Event, event_id, with_for_update=True)
+    if event is None:
+        raise HTTPException(404, "Event not found.")
+    membership = session.get(OrganizerEvent, (access.account_id, event_id))
+    if not membership or not membership.owns_event:
+        raise HTTPException(403, "Only the event owner can manage this event.")
+    if event.status == "live":
+        raise HTTPException(409, "End live judging before archiving or deleting this event.")
+    return event
+
+
+@router.patch("/{event_id}/archive", response_model=EventResponse)
+def archive_event(event_id: UUID, data: ArchiveSetting, session: Session = Depends(get_session),
+                  access: OrganizerAccess = Depends(require_organizer)):
+    with session.begin():
+        event = managed_event(session, event_id, access)
+        event.archived = data.archived
+    return event
+
+
+@router.delete("/{event_id}")
+def delete_event(event_id: UUID, session: Session = Depends(get_session),
+                 access: OrganizerAccess = Depends(require_organizer)):
+    with session.begin():
+        event = managed_event(session, event_id, access)
+        batches = select(LiveBatch.id).where(LiveBatch.event_id == event_id)
+        for model in (BatchCorrection, LiveVisit):
+            session.execute(delete(model).where(model.batch_id.in_(batches)))
+        # Practice attempts and sponsor entries cascade from judges and teams.
+        for model in (LiveBatch, Judge, PracticeRound, Team, VenueTable, Room, Building):
+            session.execute(delete(model).where(model.event_id == event_id))
+        session.delete(event)
+    return {"deleted": event_id}
 
 
 @router.post("", status_code=201, response_model=EventResponse)

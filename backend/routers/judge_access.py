@@ -124,7 +124,7 @@ def issue_code(event_id: UUID, judge_id: UUID, request: Request, response: Respo
     with session.begin():
         event = session.get(Event, event_id, with_for_update=True)
         judge = session.get(Judge, judge_id)
-        if not event or not judge or judge.event_id != event_id:
+        if not event or event.archived or not judge or judge.event_id != event_id:
             raise HTTPException(404, "Judge not found in this event.")
         if event.status == "closed":
             raise HTTPException(409, "The event is closed.")
@@ -143,7 +143,7 @@ def generate_codes(event_id: UUID, request: Request, response: Response,
     now = datetime.now(timezone.utc)
     with session.begin():
         event = session.get(Event, event_id, with_for_update=True)
-        if event is None:
+        if event is None or event.archived:
             raise HTTPException(404, "Event not found.")
         if event.status == "closed":
             raise HTTPException(409, "The event is closed.")
@@ -175,7 +175,7 @@ def redeem_code(data: RedeemCode, request: Request, response: Response,
         if not permit_attempt(session, token_digest(client), now):
             raise HTTPException(429, "Too many sign-in attempts. Wait a few minutes and try again.")
         event = session.scalar(select(Event).where(Event.join_code == join_code).with_for_update())
-        if event and event.status != "closed" and len(code) == CODE_LENGTH:
+        if event and not event.archived and event.status != "closed" and len(code) == CODE_LENGTH:
             judge = session.scalar(select(Judge).where(Judge.event_id == event.id,
                 Judge.code_digest == token_digest(code),
                 or_(Judge.code_expires_at.is_(None), Judge.code_expires_at > now)))

@@ -25,8 +25,8 @@ const steps = [
   { path: "/finalists", title: "Finalist selection" },
 ];
 
-export default function Setup({ pathname, signOut }: {
-  pathname: string; signOut: () => void;
+export default function Setup({ pathname }: {
+  pathname: string;
 }) {
   const setupPath = "/admin/setup";
   const step = steps.find(item => setupPath + item.path === pathname) ?? steps[0];
@@ -150,17 +150,6 @@ export default function Setup({ pathname, signOut }: {
   const occupied = new Set(teams.map(t=>t.table_number));
   const available = tables.filter(t=>!occupied.has(t.table_number));
   return <>
-    <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
-      <img src="/images/hackprinceton-sticker.png" alt="" className="absolute right-4 top-24 hidden w-40 rotate-6 opacity-[0.13] md:block xl:right-8 xl:top-28 xl:w-52"/>
-      <img src="/images/skateboard.png" alt="" className="absolute bottom-5 left-5 hidden h-40 w-60 -rotate-6 object-cover opacity-25 [object-position:center_50%] md:block xl:bottom-8 xl:left-8 xl:h-48 xl:w-72"/>
-      <img src="/images/coffeetiger.png" alt="" className="absolute bottom-5 right-5 hidden w-40 rotate-3 opacity-[0.16] md:block xl:bottom-8 xl:right-8 xl:w-52"/>
-    </div>
-    <header className="sticky top-0 z-20"><div className="wrap flex h-18 items-center justify-between gap-3">
-      <div className="flex items-center gap-2 text-xl font-bold tracking-tight">
-        <img src="/images/hackprinceton-logo.png" width="40" height="40" alt="HackPrinceton logo" className="h-10 w-10 shrink-0 object-contain"/>HackPrinceton Judging
-      </div>
-      <button type="button" onClick={signOut}>Sign out</button>
-    </div></header>
     <main className={`setup-workspace wrap relative z-10 py-7 ${step.path === "/judges" ? "judge-workspace" : ""}`}>
       <div className="setup-heading mb-7 flex flex-wrap items-end justify-between gap-4 border-b border-slate-200 pb-5">
         <div className="min-w-0 wrap-anywhere"><p className="mb-1 text-xs font-semibold uppercase tracking-wider text-slate-500">Organizer workspace</p>

@@ -194,7 +194,7 @@ class EventBatches:
 
 def lock_event(session: Session, event_id: UUID):
     event = session.get(Event, event_id, with_for_update=True)
-    if event is None:
+    if event is None or event.archived:
         raise HTTPException(404, "Event not found")
     return event
 

@@ -19,6 +19,7 @@ class EventSettings(NamedInput):
 
 
 class EventResponse(NamedInput):
+    archived: bool
     id: UUID
     join_code: str
     status: str
@@ -26,6 +27,10 @@ class EventResponse(NamedInput):
     target_reviews_per_team: int
     main_tracks: list[str]
     sponsor_tracks: list[str]
+
+
+class ArchiveSetting(BaseModel):
+    archived: bool = Field(strict=True)
 
 
 class BuildingResponse(NamedInput):
