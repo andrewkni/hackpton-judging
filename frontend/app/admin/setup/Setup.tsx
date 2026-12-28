@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import HackathonSettings from "./HackathonSettings";
 import Judges from "./Judges";
@@ -148,7 +148,7 @@ export default function Setup({ pathname, signOut }: {
       </div>
       <button type="button" onClick={signOut}>Sign out</button>
     </div></header>
-    <main className={`setup-workspace wrap relative z-10 py-7 ${step.path === "/judges" ? "judge-workspace" : ""}`}>
+    <main className={`setup-workspace wrap relative z-10 py-7 ${step.path === "/judges" ? "judge-workspace" : ""} ${step.path === "" ? "settings-workspace" : ""}`}>
       <div className="setup-heading mb-7 flex flex-wrap items-end justify-between gap-4 border-b border-slate-200 pb-5">
         <div className="min-w-0 wrap-anywhere"><p className="mb-1 text-xs font-semibold uppercase tracking-wider text-slate-500">Organizer workspace</p>
           <h1>{loading ? <span aria-hidden="true" className="inline-block h-10 w-52 animate-pulse rounded bg-slate-200 align-middle"/> : current?.name ?? "Event setup"}</h1>
@@ -165,12 +165,19 @@ export default function Setup({ pathname, signOut }: {
       <aside className="h-fit rounded-xl border border-slate-200 bg-white p-3 shadow-sm lg:sticky lg:top-24">
         <p className="px-3 pb-2 pt-1 text-xs font-bold uppercase tracking-wider text-slate-500">Setup steps</p>
         <nav aria-label="Event setup steps" className="grid gap-1 sm:grid-cols-2 lg:grid-cols-1">
-          {steps.map((item, index) => <Link key={item.path} href={setupPath + item.path} scroll={false}
-            aria-current={step === item ? "step" : undefined}
-            className={`flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-semibold ${step === item ? "bg-orange-50 text-slate-950" : "text-slate-600 hover:bg-slate-50"}`}>
-            <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-full ${step === item ? "bg-orange-500 text-white" : "bg-slate-100 text-slate-600"}`}>{index + 1}</span>
-            {item.path === "/live" && current?.status === "closed" ? "Judging closed" : item.title}
-          </Link>)}
+          {steps.map((item, index) => <Fragment key={item.path}>
+            {index === 3 && <div key="submission-boundary" className="my-1 flex items-center gap-2 px-3" aria-label="Project submission boundary">
+              <span className="h-px flex-1 bg-slate-200"/>
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Submissions</span>
+              <span className="h-px flex-1 bg-slate-200"/>
+            </div>}
+            <Link key={item.path} href={setupPath + item.path} scroll={false}
+              aria-current={step === item ? "step" : undefined}
+              className={`flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-semibold ${step === item ? "bg-orange-50 text-slate-950" : "text-slate-600 hover:bg-slate-50"}`}>
+              <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-full ${step === item ? "bg-orange-500 text-white" : "bg-slate-100 text-slate-600"}`}>{index + 1}</span>
+              {item.path === "/live" && current?.status === "closed" ? "Judging closed" : item.title}
+            </Link>
+          </Fragment>)}
         </nav>
         {!loading && !!events.length && <div className="mx-3 mt-3 border-t border-slate-100 pt-3 text-xs text-slate-500">{tables.length} tables mapped <span aria-hidden="true">·</span> {teams.length} teams</div>}
         {loading && <div aria-hidden="true" className="mx-3 mt-3 grid gap-2 border-t border-slate-100 pt-3"><div className="h-3 w-28 animate-pulse rounded bg-slate-100"/><div className="h-3 w-20 animate-pulse rounded bg-slate-100"/></div>}
@@ -189,11 +196,6 @@ export default function Setup({ pathname, signOut }: {
           <button className="primary" onClick={() => open("event")}>Create event</button>
         </section> : <>
           {current.status === "closed" && step.path !== "/live" && <p className="mb-4">Judging is closed. Setup is read-only.</p>}
-          {live && ["/venues", "/teams", "/judges"].includes(step.path) && <p className="mb-4">
-            {step.path === "/judges"
-              ? "Live judging · Assign a building and issue a code before check-in. Finish active batches before moving or checking out judges."
-              : "Live judging · Only tables and teams outside active batches can move."}
-          </p>}
           {step.path === "/live" ? <LiveDashboard key={selected} base={base} eventStatus={current.status}
             eventName={current.name} onStatusChange={status => setEvents(previous => previous.map(event =>
               event.id === selected ? { ...event, status } : event
@@ -209,13 +211,24 @@ export default function Setup({ pathname, signOut }: {
             <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
               <div><h2>Table map</h2>
                 <p>Table numbers are unique across the event. Moving a table keeps its team ID and assignment.</p>
+                {live && <p className="text-sm text-slate-600">Live judging · Only tables outside active batches can move.</p>}
               </div>
-              {(editable || live) && <div className="flex flex-wrap gap-2">
-                {rooms.length > 1 && tables.length > 0 && <MoveTables rooms={rooms} teams={teams}
-                  tables={tables} buildingName={buildingName} base={base}
-                  onMoved={message=>{setNotice(message); void load(selected);}}/>}
-                {editable && <button onClick={() => open("building")}>+ Add building</button>}
-              </div>}
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex items-center gap-2" aria-label={tables.length + " tables mapped, " + available.length + " available"}>
+                  <span className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-600">
+                    <strong className="text-slate-900">{tables.length}</strong> mapped
+                  </span>
+                  <span className="rounded-lg border border-orange-200 bg-orange-50 px-3 py-2 text-sm text-slate-700">
+                    <strong className="text-slate-900">{available.length}</strong> available
+                  </span>
+                </div>
+                {(editable || live) && <div className="flex flex-wrap gap-2">
+                  {rooms.length > 1 && tables.length > 0 && <MoveTables rooms={rooms} teams={teams}
+                    tables={tables} buildingName={buildingName} base={base}
+                    onMoved={message=>{setNotice(message); void load(selected);}}/>}
+                  {editable && <button onClick={() => open("building")}>+ Add building</button>}
+                </div>}
+              </div>
             </div>
             {!buildings.length && <section className="mb-5 p-6">Add your first building, then create a room to map its tables.</section>}
             {buildings.map(b => {
@@ -239,10 +252,6 @@ export default function Setup({ pathname, signOut }: {
                   }}/>)}
               </section>;
             })}
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <strong>{tables.length} tables mapped · {available.length} available</strong>
-              {!!tables.length && <Link className="primary rounded-lg px-5 py-3 font-semibold" href="/admin/setup/judges" scroll={false}>Continue to judges →</Link>}
-            </div>
           </> : <>
           <Roster key={selected} base={base} teams={teams} tables={tables} availableTables={available.length}
             editable={editable} live={live}

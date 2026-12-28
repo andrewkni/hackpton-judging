@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { api, type JudgingEvent } from "../../../lib/api";
 
@@ -7,8 +7,7 @@ export default function HackathonSettings({ event, onSaved }: {
 }) {
   const [name, setName] = useState(event.name);
   const [limit, setLimit] = useState(String(event.max_batches_per_judge));
-  const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState(false);
+  const [saveState, setSaveState] = useState<"saved" | "saving" | "unsaved" | "error">("saved");
   const [error, setError] = useState("");
   const batches = Number(limit);
   const [reviews, setReviews] = useState(String(event.target_reviews_per_team));
@@ -33,35 +32,45 @@ export default function HackathonSettings({ event, onSaved }: {
   const live = event.status === "live";
   const closed = event.status === "closed";
 
-  async function save(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    if (closed || !dirty || !name.trim() || !valid || saving) return;
-    setSaving(true);
-    setError("");
-    try {
-      const updated = await api<JudgingEvent>("/" + event.id + "/settings", {
-        name: name.trim(), max_batches_per_judge: batches,
-        target_reviews_per_team: target,
-      }, "PATCH");
-      onSaved(updated);
-      setName(updated.name);
-      setLimit(String(updated.max_batches_per_judge));
-      setReviews(String(updated.target_reviews_per_team));
-      setSaved(true);
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setSaving(false);
+  const latest = useRef({ name, batches, target });
+  latest.current = { name, batches, target };
+
+  useEffect(() => {
+    if (closed || !dirty || !valid || !name.trim()) {
+      if (!dirty) setSaveState("saved");
+      else if (!closed) setSaveState("unsaved");
+      return;
     }
-  }
+    setSaveState("unsaved");
+    const timer = window.setTimeout(async () => {
+      const snapshot = { name: name.trim(), batches, target };
+      setSaveState("saving");
+      setError("");
+      try {
+        const updated = await api<JudgingEvent>("/" + event.id + "/settings", {
+          name: snapshot.name, max_batches_per_judge: snapshot.batches,
+          target_reviews_per_team: snapshot.target,
+        }, "PATCH");
+        onSaved(updated);
+        const current = latest.current;
+        const matches = current.name.trim() === snapshot.name && current.batches === snapshot.batches
+          && current.target === snapshot.target;
+        setSaveState(matches ? "saved" : "unsaved");
+      } catch (err) {
+        setError((err as Error).message);
+        setSaveState("error");
+      }
+    }, 650);
+    return () => window.clearTimeout(timer);
+  }, [event.id, closed, dirty, valid, name, batches, target, onSaved]);
 
   return <section>
     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-4">
       <h2>Hackathon settings</h2>
       <p>Event ID <strong className="font-mono">{event.join_code}</strong></p>
     </div>
-    <form onSubmit={save} onChange={() => { setSaved(false); setError(""); }}>
-      <fieldset disabled={closed || saving} className="grid min-w-0 gap-5 p-5">
+    <form onSubmit={event => event.preventDefault()}>
+      <fieldset disabled={closed} className="grid min-w-0 gap-5 p-5">
         <label>Hackathon name
           <input required maxLength={100} value={name} onChange={e => setName(e.target.value)}/>
         </label>
@@ -74,9 +83,7 @@ export default function HackathonSettings({ event, onSaved }: {
           </label>
         </div>
         <div>
-          <p><strong>5 projects per batch. Only the top 3 earn points.</strong> · 1st gets 3 points · 2nd gets 2 · 3rd gets 1</p>
           {!valid && <p className="mt-2 text-red-800!">Enter positive whole numbers for both limits.</p>}
-          {live && <p className="mt-2">New assignments use the updated limits. Judges can finish their current batches, and all submitted reviews still count.</p>}
         </div>
         {valid && counts && counts.active_teams > 0 && <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
           <h3 className="font-semibold">Estimated capacity</h3>
@@ -87,10 +94,9 @@ export default function HackathonSettings({ event, onSaved }: {
         </div>}
       </fieldset>
       <div className="flex flex-wrap items-center gap-3 border-t border-slate-200 px-5 py-4">
-        {!closed && <button className="primary" disabled={saving || !dirty || !valid || !name.trim()}>
-          {saving ? "Saving…" : "Save changes"}
-        </button>}
-        {saved && <p role="status" className="text-green-800!">Settings saved</p>}
+        {!closed && <p role="status" className={saveState === "error" ? "text-red-800!" : "text-slate-600"}>
+          {saveState === "saving" ? "Saving…" : saveState === "saved" ? "Saved" : saveState === "error" ? "Couldn’t save settings" : dirty && valid ? "Changes will save automatically" : ""}
+        </p>}
         {error && <p role="alert" className="text-red-800!">{error}</p>}
         {!dirty && <Link href="/admin/setup/venues" scroll={false} className="ml-auto text-sm font-semibold underline underline-offset-4">Venues &amp; tables →</Link>}
       </div>

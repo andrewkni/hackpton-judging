@@ -97,6 +97,7 @@ export default function Roster({base, teams, tables, availableTables, rooms, edi
     <section>
       <div className="flex flex-wrap items-center justify-between gap-3 p-5">
         <div><h2>{preview ? "Review table assignments" : assigning ? "Table number overrides" : "Teams"} ({teams.length})</h2>
+          {live && !assigning && <p className="text-sm text-slate-600">Live judging · Only teams outside active batches can move.</p>}
           {editable && <p>{preview ? "Check the proposed placements before saving." : assigning ?
             "Enter any fixed table numbers below. Leave Auto cells blank to fill remaining tables in Devpost URL order." :
             "Edit table numbers directly. Clear a cell to unassign its team."}</p>}
