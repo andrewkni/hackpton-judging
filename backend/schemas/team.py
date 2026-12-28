@@ -9,6 +9,7 @@ class TeamCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     room_id: UUID
     project_name: Name
+    main_track: str | None = None
     table_number: PositiveInt
     description: str | None = None
 

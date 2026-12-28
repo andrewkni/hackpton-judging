@@ -8,12 +8,68 @@ from sqlalchemy.exc import IntegrityError
 from database import get_session
 from main import app
 from models.live import LiveVisit
+from models.team import Team
 from models.venue import Event
 from test_practice import browser, rehearsal  # Reuse the event and organizer fixture.
 
 
 def tables(batch):
     return [project["table"] for project in batch["projects"]]
+
+
+def test_live_late_arrivals_and_relocations(rehearsal):
+    r = rehearsal
+    owner, base = r.owner, r.base
+    buildings = {b["name"]: b["id"] for b in owner.get(base + "/buildings").json()}
+    destination = owner.post(base + f"/buildings/{buildings['Empty']}/rooms", json={"name": "202"}).json()["id"]
+    teams = owner.get(base + "/teams").json()
+    first = teams[0]["id"]
+    assert owner.delete(base + "/teams/" + first).is_success
+    with contextmanager(app.dependency_overrides[get_session])() as session, session.begin():
+        session.execute(update(Team).where(Team.id == UUID(teams[1]["id"])).values(main_track="Health"))
+    assert r.issue(r.alice).is_success and r.issue(r.brad).is_success
+    assert owner.post(base + "/live/start").is_success
+    project = {"project_name": "Late project", "room_id": r.room, "table_number": 1}
+    assert owner.post(base + "/teams", json=project).status_code == 422
+    project["main_track"] = "Health"
+    late = owner.post(base + "/teams", json=project).json()["id"]
+    assert owner.post(base + "/teams", json=project).status_code == 409
+    judges = base + "/judges"
+    judge = owner.post(judges, json={"name": "Late judge"}).json()["id"]
+    path = judges + "/" + judge
+    assert owner.patch(path, json={"checked_in": True}).status_code == 409
+    assert owner.patch(path, json={"building_id": buildings["Main"]}).is_success
+    assert owner.patch(path, json={"checked_in": True}).status_code == 409
+    code = r.issue(judge).json()["code"]
+    assert owner.patch(path, json={"checked_in": True}).is_success
+    client = browser()
+    assert r.redeem(client, code).is_success
+    batch = client.post(base + "/live/judge/batch").json()["attempt"]
+    assert batch["projects"][0]["name"] == "Late project"
+    batch_path = base + "/live/judge/batches/" + batch["id"]
+    draft = {"version": 0, "outcomes": ["evaluated"] * 5, "ranking": [1, 2, 3]}
+    assert client.patch(batch_path, json=draft).is_success
+    move = {"source_room": r.room, "destination_room": destination, "tables": [1, 6]}
+    swap = {late: {"previous": 1, "number": 6}, teams[5]["id"]: {"previous": 6, "number": 1}}
+    change = {"building_id": buildings["Empty"]}
+    assert owner.patch(path, json=change).status_code == 409
+    assert owner.patch(path, json={"checked_in": False}).status_code == 409
+    assert owner.post(base + "/tables/move", json=move).status_code == 409
+    assert owner.post(base + "/teams/table-assignments", json=swap).status_code == 409
+    assert client.post(batch_path + "/submit", json=draft | {"version": 1}).is_success
+    assert owner.patch(path, json=change).is_success
+    assert owner.post(base + "/teams/table-assignments", json=swap).is_success
+    assert owner.post(base + "/tables/move", json=move).is_success
+    dashboard = owner.get(base + "/live/dashboard").json()
+    row = next(t for t in dashboard["teams"] if t["id"] == late)
+    assert (row["table"], row["building"], row["main_track"], row["points"], row["submitted"]) == (6, "Empty", "Health", 3, 1)
+    assert next(j for j in dashboard["judges"] if j["id"] == judge)["completed_batches"] == 1
+    assert client.get(base + "/live/judge").is_success
+    assert owner.delete(path).status_code == 409
+    assert owner.delete(base + "/teams/" + late).status_code == 409
+    assert owner.delete(base + "/teams/table-assignments").status_code == 409
+    assert owner.post(judges + "/check-in-all").status_code == 409
+    assert owner.post(judges + "/assign-buildings").status_code == 409
 
 
 def add_tables(r, count):

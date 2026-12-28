@@ -9,12 +9,13 @@ type Props = {
   tables: TableLocation[];
   rooms: Room[];
   editable: boolean;
+  live: boolean;
   buildingName: (id: string) => string | undefined;
   onRegister: () => void;
   onSaved: (message: string) => void;
 };
 
-export default function Roster({base, teams, tables, rooms, editable, buildingName, onRegister, onSaved}: Props) {
+export default function Roster({base, teams, tables, rooms, editable, live, buildingName, onRegister, onSaved}: Props) {
   const [assigning, setAssigning] = useState(false);
   const [preview, setPreview] = useState<Record<string, number>>();
   const [draft, setDraft] = useState<Record<string,string>>({});
@@ -37,7 +38,7 @@ export default function Roster({base, teams, tables, rooms, editable, buildingNa
     const room = number === null ? undefined : locations.get(number);
     return {team, text, number, room, building: room && buildingName(room.building_id)};
   }).map(row => {
-    const issue = row.number === null ? "" : !Number.isInteger(row.number) ? "Use digits only" : !row.room ? "Not mapped" :
+    const issue = row.number === null ? (live && edits[row.team.id] ? "Required" : "") : !Number.isInteger(row.number) ? "Use digits only" : !row.room ? "Not mapped" :
       counts.get(row.number)! > 1 ? "Duplicate table" : "";
     return {...row, issue};
   });
@@ -119,11 +120,11 @@ export default function Roster({base, teams, tables, rooms, editable, buildingNa
         </div>
         <div className="flex flex-wrap gap-2">
           {!!teams.length && <input type="search" aria-label="Search teams" placeholder="Search roster" value={search} onChange={e=>setSearch(e.target.value)}/>}
-          {editable && !assigning && <button disabled={busy || !!changes || assigned >= tables.length} onClick={onRegister}>+ Register team</button>}
+          {(editable || live) && !assigning && <button disabled={busy || !!changes || assigned >= tables.length} onClick={onRegister}>+ Register team</button>}
         </div>
       </div>
       {(assigning || !!changes) && <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-orange-50 px-5 py-3">
-        {invalid ? <div role="alert" className="text-red-800">Check {invalid} rows for duplicate or unmapped tables.
+        {invalid ? <div role="alert" className="text-red-800">Check {invalid} rows for missing, duplicate or unmapped tables.
           {search && <button onClick={()=>setSearch("")}>Show all</button>}</div> :
           <strong>{assigning ? Object.values(draft).filter(Boolean).length + " overrides" : changes + " unsaved changes"}</strong>}
         <div className="flex gap-2">
@@ -137,7 +138,7 @@ export default function Roster({base, teams, tables, rooms, editable, buildingNa
         <colgroup><col style={{width:"13%"}}/><col style={{width:editable?"47%":"51%"}}/><col style={{width:"17%"}}/><col style={{width:"13%"}}/>{editable && <col style={{width:"10%"}}/>}</colgroup>
         <thead className="sticky top-0 z-1"><tr>{["Table","Project","Building","Room",...(editable ? ["\u200b"] : [])].map(h=><th key={h}>{h}</th>)}</tr></thead>
         <tbody>{visible.map(({team:t, text, room, building, issue}) => <tr key={t.id} className={issue ? "bg-red-50" : edits[t.id] ? "bg-orange-50" : ""}>
-          <td>{editable && !preview ? <input className="table-cell-input" inputMode="numeric" placeholder={assigning ? "Auto" : "—"}
+          <td>{(editable || live) && !preview ? <input className="table-cell-input" inputMode="numeric" placeholder={assigning ? "Auto" : "—"}
             aria-label={(assigning ? "Override for " : "Table for ")+t.project_name} aria-invalid={!!issue} disabled={busy}
             value={text} onFocus={e=>e.target.select()}
             onChange={e=>{setDraft({...draft,[t.id]:e.target.value.trim()});setError("");}}

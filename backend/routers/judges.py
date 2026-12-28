@@ -12,9 +12,10 @@ from sqlalchemy.orm import Session
 
 from database import get_session
 from models.judge import Judge
+from models.live import LiveBatch
 from models.venue import Building, Room, VenueTable
 from routers.venues import require_event
-from routers.judge_access import code_cipher, readable_code, revoke_judge_session, secure_transport
+from routers.judge_access import code_cipher, has_usable_code, readable_code, revoke_judge_session, secure_transport
 from schemas.venue import Name
 
 router = APIRouter(prefix="/api/events/{event_id}/judges", tags=["Judges"])
@@ -139,7 +140,9 @@ def delete_all_judges(event_id: UUID, session: Session = Depends(get_session)):
 @router.post("", status_code=201, response_model=JudgeResponse)
 def add_judge(event_id: UUID, data: JudgeInput, session: Session = Depends(get_session)):
     with session.begin():
-        require_event(session, event_id, editing=True)
+        event = require_event(session, event_id, editing=True, allow_live=True)
+        if event.status == "live" and data.checked_in:
+            raise HTTPException(409, "Add the judge first, then assign a building and issue a code before check-in.")
         judge = Judge(event_id=event_id)
         save_details(session, judge, data)
         session.add(judge)
@@ -287,7 +290,7 @@ def edit_judge(event_id: UUID, judge_id: UUID, data: JudgeInput, session: Sessio
 @router.patch("/{judge_id}", response_model=JudgeResponse)
 def update_judge(event_id: UUID, judge_id: UUID, changes: JudgeChanges, session: Session = Depends(get_session)):
     with session.begin():
-        require_event(session, event_id, editing=True)
+        event = require_event(session, event_id, editing=True, allow_live=True)
         judge = session.get(Judge, judge_id)
         if judge is None or judge.event_id != event_id:
             raise HTTPException(404, "Judge not found in this event.")
@@ -296,6 +299,20 @@ def update_judge(event_id: UUID, judge_id: UUID, changes: JudgeChanges, session:
             data = JudgeInput.model_validate({**current.model_dump(), **changes})
         except ValidationError as exc:
             raise HTTPException(422, exc.errors()[0]["msg"]) from exc
+        if event.status == "live":
+            if changes.keys() - {"building_id", "checked_in"}:
+                raise HTTPException(409, "Only building and check-in changes are available during live judging.")
+            if (judge.building_id, judge.checked_in) != (data.building_id, data.checked_in):
+                if session.scalar(select(LiveBatch.id).where(
+                    LiveBatch.judge_id == judge.id, LiveBatch.state == "active"
+                )):
+                    raise HTTPException(409, "Wait for this judge’s active batch to end before making changes.")
+            if data.checked_in and not data.building_id:
+                raise HTTPException(409, "Assign a building before checking in this judge.")
+            if data.checked_in and not judge.checked_in and not has_usable_code(
+                judge, code_cipher(), datetime.now(timezone.utc)
+            ):
+                raise HTTPException(409, "Issue a valid personal code before checking in this judge.")
         save_details(session, judge, data)
     return judge
 

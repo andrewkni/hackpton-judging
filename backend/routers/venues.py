@@ -1,4 +1,5 @@
 from models.team import Team
+from models.live import LiveBatch, LiveVisit
 from models.organizer import OrganizerEvent
 from auth import OrganizerAccess, require_organizer
 from uuid import UUID
@@ -15,13 +16,27 @@ from schemas.venue import BuildingResponse, EventResponse, NamedInput, RoomRespo
 router = APIRouter(prefix="/api/events", tags=["Event setup"])
 
 
-def require_event(session: Session, event_id: UUID, *, editing=False):
+def require_event(session: Session, event_id: UUID, *, editing=False, allow_live=False):
     event = session.get(Event, event_id, with_for_update=editing)
     if event is None:
         raise HTTPException(404, "Event not found")
-    if editing and event.status != "setup":
+    if editing and event.status != "setup" and not (allow_live and event.status == "live"):
         raise HTTPException(409, "Event setup is closed")
     return event
+
+
+def check_table_moves(session: Session, event: Event, numbers: set[int]):
+    if event.status != "live":
+        return
+    # Evaluated visits release their reservation before the batch is submitted.
+    blocked = session.scalar(
+        select(Team.table_number).join(LiveVisit, LiveVisit.team_id == Team.id)
+        .join(LiveBatch, LiveBatch.id == LiveVisit.batch_id)
+        .where(Team.event_id == event.id, Team.table_number.in_(numbers), LiveBatch.state == "active")
+        .order_by(Team.table_number).limit(1)
+    )
+    if blocked is not None:
+        raise HTTPException(409, f"Table {blocked} is in an active batch. Wait until the batch ends before moving it.")
 
 
 @router.get("", response_model=list[EventResponse])
@@ -127,7 +142,8 @@ def move_tables(event_id: UUID, move: TableMove, session: Session = Depends(get_
     if not numbers or move.source_room == move.destination_room:
         raise HTTPException(422, "Choose tables and a different room.")
     with session.begin():
-        require_event(session, event_id, editing=True)
+        event = require_event(session, event_id, editing=True, allow_live=True)
+        check_table_moves(session, event, numbers)
         destination = session.get(Room, move.destination_room)
         if not destination or destination.event_id != event_id:
             raise HTTPException(404, "Destination room not found in this event")

@@ -84,6 +84,12 @@ def normalize_code(code: str) -> str:
     return "".join(code.upper().replace("-", "").split())
 
 
+def has_usable_code(judge: Judge, cipher: Fernet | None, now: datetime) -> bool:
+    code = readable_code(judge, cipher, now) if cipher else None
+    normalized = normalize_code(code) if code else ""
+    return len(normalized) == CODE_LENGTH and token_digest(normalized) == judge.code_digest
+
+
 def prepare_code(judge: Judge, cipher: Fernet):
     code = "".join(secrets.choice(CODE_ALPHABET) for _ in range(CODE_LENGTH))
     formatted = "-".join(code[i:i + 4] for i in range(0, CODE_LENGTH, 4))

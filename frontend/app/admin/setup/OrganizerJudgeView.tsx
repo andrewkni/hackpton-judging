@@ -114,7 +114,7 @@ export default function OrganizerJudgeView({ base, judgeId, judgeName, onClose, 
 
   if (!ready) return null;
   const attempt = view?.attempt;
-  const progress: Progress | undefined = attempt && {
+  const progress = attempt && {
     outcomes: attempt.outcomes as Outcome[], ranking: attempt.ranking, version: attempt.version,
   };
   const canWait = view && ["ready", "waiting", "awaiting_submissions", "insufficient_teams"].includes(view.status);

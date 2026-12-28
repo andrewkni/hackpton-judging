@@ -16,8 +16,7 @@ from models.judge import Judge
 from models.practice import PracticeAttempt, PracticeRound
 from models.team import Team
 from models.venue import Building, Event, Room, VenueTable
-from organizer_security import token_digest
-from routers.judge_access import CODE_LENGTH, code_cipher, normalize_code, readable_code
+from routers.judge_access import code_cipher, has_usable_code
 from routers.venues import require_event
 
 router = APIRouter(prefix="/api/events/{event_id}", dependencies=[Depends(require_organizer)],
@@ -114,11 +113,8 @@ def readiness_report(session: Session, event: Event):
     if cipher is not None:
         now = datetime.now(timezone.utc)
         for judge in assigned:
-            code = readable_code(judge, cipher, now)
-            if code is not None:
-                normalized = normalize_code(code)
-                if len(normalized) == CODE_LENGTH and token_digest(normalized) == judge.code_digest:
-                    judges_with_usable_codes += 1
+            if has_usable_code(judge, cipher, now):
+                judges_with_usable_codes += 1
 
     practice = session.get(PracticeRound, event.id)
     practice_open = bool(practice and practice.is_open)

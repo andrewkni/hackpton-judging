@@ -45,6 +45,8 @@ export default function Setup({ pathname, signOut }: {
   const dialog = useRef<HTMLDialogElement>(null);
   const current = events.find(e => e.id === selected);
   const editable = current?.status === "setup";
+  const live = current?.status === "live";
+  const tracks = Array.from(new Set(teams.map(t => t.main_track?.trim() || "").filter(Boolean))).sort();
   const base = "/" + selected;
 
   async function load(id?: string) {
@@ -175,7 +177,12 @@ export default function Setup({ pathname, signOut }: {
           <p>Give your hackathon a name, then add buildings, rooms and teams.</p>
           <button className="primary" onClick={() => open("event")}>Create event</button>
         </section> : <>
-          {!editable && step.path !== "/live" && <p className="mb-4">This event is {current.status}. Setup is read-only.</p>}
+          {current.status === "closed" && step.path !== "/live" && <p className="mb-4">Judging is closed. Setup is read-only.</p>}
+          {live && ["", "/teams", "/judges"].includes(step.path) && <p className="mb-4">
+            {step.path === "/judges"
+              ? "Live judging · Assign a building and issue a code before check-in. Finish active batches before moving or checking out judges."
+              : "Live judging · Only tables and teams outside active batches can move."}
+          </p>}
           {step.path === "/live" ? <LiveDashboard key={selected} base={base} eventStatus={current.status}
             onStarted={() => setEvents(previous => previous.map(event =>
               event.id === selected ? { ...event, status: "live" } : event
@@ -184,17 +191,17 @@ export default function Setup({ pathname, signOut }: {
           step.path === "/practice" ? <PracticeRound key={selected} base={base} buildings={buildings}/> :
           step.path === "/judges" ? <Judges key={selected} base={base} eventId={current.join_code}
             buildings={buildings} hasMappedTables={tables.length > 0} editable={editable}
-            canIssueCodes={current.status !== "closed"}/> :
+            live={live}/> :
           step.path === "" ? <>
             <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
               <div><h2>Table map</h2>
                 <p>Table numbers are unique across the event. Moving a table keeps its team ID and assignment.</p>
               </div>
-              {editable && <div className="flex flex-wrap gap-2">
+              {(editable || live) && <div className="flex flex-wrap gap-2">
                 {rooms.length > 1 && tables.length > 0 && <MoveTables rooms={rooms} teams={teams}
                   tables={tables} buildingName={buildingName} base={base}
                   onMoved={message=>{setNotice(message); void load(selected);}}/>}
-                <button onClick={() => open("building")}>+ Add building</button>
+                {editable && <button onClick={() => open("building")}>+ Add building</button>}
               </div>}
             </div>
             {!buildings.length && <section className="mb-5 p-6">Add your first building, then create a room to map its tables.</section>}
@@ -225,7 +232,7 @@ export default function Setup({ pathname, signOut }: {
             </div>
           </> : <>
           <p className="mb-4">{available.length} of {tables.length} tables available · <Link className="underline" href="/admin/setup" scroll={false}>Edit table map</Link></p>
-          <Roster key={selected} base={base} teams={teams} tables={tables} editable={editable}
+          <Roster key={selected} base={base} teams={teams} tables={tables} editable={editable} live={live}
             rooms={rooms} buildingName={buildingName} onRegister={() => open("team")}
             onSaved={message => { setNotice(message); void load(selected); }}/>
           </>}
@@ -240,6 +247,10 @@ export default function Setup({ pathname, signOut }: {
         {action !== "team" ? <label>{action === "event" ? "Event" : action === "building" ? "Building" : "Room"} name
           <input name="name" required maxLength={100}/></label> : <>
           <label>Project name<input name="project_name" required maxLength={100}/></label>
+          {live && <label>Main track<select name="main_track" required defaultValue="">
+            <option value="">{tracks.length ? "Select a main track" : "No main tracks available"}</option>
+            {tracks.map(track => <option key={track} value={track}>{track}</option>)}
+          </select></label>}
           <label>Table number<select name="table_number" required defaultValue="">
             <option value="">Select an available table</option>
             {available.map(t => <option key={t.table_number} value={t.table_number}>

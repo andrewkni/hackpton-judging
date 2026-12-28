@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from database import get_session
 from models.team import Team
 from models.venue import Room, VenueTable
-from routers.venues import require_event
+from routers.venues import check_table_moves, require_event
 from schemas.team import TeamCreate, TeamResponse
 
 router = APIRouter(prefix="/api/events/{event_id}/teams", tags=["Teams"])
@@ -32,7 +32,13 @@ def get_team(event_id: UUID, team_id: UUID, session: Session = Depends(get_sessi
 @router.post("", status_code=201, response_model=TeamResponse)
 def create_team(event_id: UUID, data: TeamCreate, session: Session = Depends(get_session)):
     with session.begin():
-        require_event(session, event_id, editing=True)
+        event = require_event(session, event_id, editing=True, allow_live=True)
+        if event.status == "live":
+            tracks = session.scalars(select(Team.main_track).where(Team.event_id == event_id).distinct())
+            if not data.main_track or data.main_track not in {t.strip() for t in tracks if t and t.strip()}:
+                raise HTTPException(422, "Select an existing main track for this event.")
+        elif data.main_track is not None:
+            raise HTTPException(422, "Manual track selection is only available during live judging.")
         room = session.get(Room, data.room_id)
         if room is None or room.event_id != event_id:
             raise HTTPException(404, "Room not found in this event")
@@ -99,7 +105,7 @@ class TableEdit(BaseModel):
 @router.post("/table-assignments")
 def save_tables(event_id: UUID, edits: dict[UUID, TableEdit], session: Session = Depends(get_session)):
     with session.begin():
-        require_event(session, event_id, editing=True)
+        event = require_event(session, event_id, editing=True, allow_live=True)
         teams = session.scalars(select(Team).where(Team.event_id == event_id)).all()
         roster = {t.id: t for t in teams}
         mapped = set(session.scalars(select(VenueTable.table_number).where(VenueTable.event_id == event_id)))
@@ -108,6 +114,8 @@ def save_tables(event_id: UUID, edits: dict[UUID, TableEdit], session: Session =
             if key not in roster or roster[key].table_number != edit.previous:
                 raise HTTPException(409, "Assignments changed. Reload before editing.")
             if edit.number is None:
+                if event.status == "live":
+                    raise HTTPException(409, "Teams must keep an assigned table during live judging.")
                 continue
             if edit.number not in mapped:
                 raise HTTPException(409, f"Table {edit.number} is not on the venue map.")
@@ -115,6 +123,7 @@ def save_tables(event_id: UUID, edits: dict[UUID, TableEdit], session: Session =
                 raise HTTPException(409, f"Table {edit.number} is assigned more than once.")
             occupied.add(edit.number)
 
+        check_table_moves(session, event, {edit.previous for edit in edits.values() if edit.previous is not None})
         # Release only the edited cells before applying swaps in the same transaction.
         for key in edits:
             roster[key].table_number = None

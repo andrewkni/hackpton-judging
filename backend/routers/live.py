@@ -15,6 +15,7 @@ from models.judge import Judge
 from models.live import LiveBatch, LiveVisit
 from models.team import Team
 from models.venue import Building, Event
+from optimizer import Candidate, select_batch
 from routers.judge_access import judge_session
 from routers.practice import Progress
 from routers.readiness import REVIEWS_PER_TEAM, STANDARD_BATCH_SIZE, readiness_report
@@ -298,25 +299,41 @@ def judge_view(event_id: UUID, request: Request, response: Response, session: Se
     return EventBatches(session, require_event(session, event_id)).judge_view(judge)
 
 
+def assign_batch(session: Session, event: Event, judge: Judge):
+    """Both portals call this under the event lock after authorizing the judge."""
+    data = EventBatches(session, event)
+    eligible = data.candidates(judge)
+    if data.judge_status(judge, eligible) != "ready":
+        return data.judge_view(judge)
+
+    candidates = [
+        Candidate(team.team_number, team.table_number, data.submitted[team.id], data.pending[team.id])
+        for team in eligible
+    ]
+    selected = select_batch(candidates, STANDARD_BATCH_SIZE)
+    by_number = {team.team_number: team for team in eligible}
+    if (len(selected) != STANDARD_BATCH_SIZE or len(set(selected)) != STANDARD_BATCH_SIZE
+            or not set(selected).issubset(by_number)):
+        raise HTTPException(500, "The batch selector returned an invalid assignment.")
+
+    batch = LiveBatch(event_id=event.id, judge_id=judge.id, assigned_at=datetime.now(timezone.utc))
+    for position, number in enumerate(selected, start=1):
+        team = by_number[number]
+        slot = min(set(range(1, REVIEWS_PER_TEAM + 1)) - data.slots[team.id])
+        batch.visits.append(LiveVisit(team_id=team.id, position=position, held=True, review_slot=slot))
+    session.add(batch)
+    session.flush()
+    data.active[judge.id] = batch
+    data.last[judge.id] = batch
+    return data.judge_view(judge)
+
+
 @router.post("/judge/batch")
 def assign(event_id: UUID, request: Request, session: Session = Depends(get_session)):
     with session.begin():
         event = lock_event(session, event_id)
         judge = authenticated_judge(session, event_id, request)
-        data = EventBatches(session, event)
-        candidates = data.candidates(judge)
-        if data.judge_status(judge, candidates) == "ready":
-            batch = LiveBatch(event_id=event_id, judge_id=judge.id, assigned_at=datetime.now(timezone.utc))
-            batch.visits = [
-                LiveVisit(team_id=team.id, position=position, held=True,
-                          review_slot=min(set(range(1, REVIEWS_PER_TEAM + 1)) - data.slots[team.id]))
-                for position, team in enumerate(candidates[:STANDARD_BATCH_SIZE], start=1)
-            ]
-            session.add(batch)
-            session.flush()
-            data.active[judge.id] = batch
-            data.last[judge.id] = batch
-        return data.judge_view(judge)
+        return assign_batch(session, event, judge)
 
 
 def write_batch(event_id: UUID, batch_id: UUID, data: LiveProgress, session: Session, submit: bool,
@@ -393,18 +410,7 @@ def organizer_assign_batch(event_id: UUID, judge_id: UUID,
     with session.begin():
         event = lock_event(session, event_id)
         judge = event_record(session, Judge, event_id, judge_id)
-        data = EventBatches(session, event)
-        candidates = data.candidates(judge)
-        if data.judge_status(judge, candidates) == "ready":
-            batch = LiveBatch(event_id=event_id, judge_id=judge.id, assigned_at=datetime.now(timezone.utc))
-            batch.visits = [
-                LiveVisit(team_id=team.id, position=position, held=True,
-                          review_slot=min(set(range(1, REVIEWS_PER_TEAM + 1)) - data.slots[team.id]))
-                for position, team in enumerate(candidates[:STANDARD_BATCH_SIZE], start=1)
-            ]
-            session.add(batch)
-            session.flush()
-        return EventBatches(session, event).judge_view(judge)
+        return assign_batch(session, event, judge)
 
 
 @organizer_router.patch("/judges/{judge_id}/batches/{batch_id}")

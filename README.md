@@ -62,3 +62,21 @@ For a fresh installation, generate a key with `python -c 'from cryptography.fern
 Close practice, resolve the checklist in **Begin judging**, and select **Start live judging**. Judges request batches from their portal. Each batch takes the five lowest-numbered eligible tables in the judge's building.
 
 Use the **Judges** and **Teams** views to monitor progress and pause or resume assignments. Pausing preserves existing work. **Abandon batch** releases the remaining reservations, discards that batch's pending reviews, and pauses the judge.
+
+### Batch selector
+
+Edit [selector.cpp](backend/optimizer/selector.cpp) to change the selection policy. Both judge and organizer requests use the same selector. Python supplies eligible teams in table order and checks the result before reserving teams. Each [candidate](backend/optimizer/selector.hpp) has a stable event-local team number, current table number, submitted review count and pending review count. Return five distinct **team numbers** in visit order for a five-team request.
+
+The current selector takes the first five eligible teams. Python uses the same policy when the extension is absent. CI builds the extension before running backend tests.
+
+From the repository root, with a C++20 compiler installed, run
+
+```sh
+cd backend
+source .venv/bin/activate
+python -m pip install -r optimizer/requirements.txt
+cmake -S optimizer -B optimizer/build -DCMAKE_BUILD_TYPE=Release
+cmake --build optimizer/build
+```
+
+After C++ edits, rerun `cmake --build optimizer/build` from `backend` and restart FastAPI. If you change candidate fields, update [bindings.cpp](backend/optimizer/bindings.cpp) and the Python fallback alongside the header.

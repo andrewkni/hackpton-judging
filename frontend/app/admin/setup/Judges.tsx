@@ -15,7 +15,7 @@ type Judge = JudgeDetails & {
 
 type Props = {
   base: string; eventId: string; buildings: Named[];
-  hasMappedTables: boolean; editable: boolean; canIssueCodes: boolean;
+  hasMappedTables: boolean; editable: boolean; live: boolean;
 };
 function downloadCodes(entries: string[][]) {
   const rows = [["Judge name", "Personal code"], ...entries];
@@ -32,7 +32,8 @@ function downloadCodes(entries: string[][]) {
 }
 
 const maxCsvMb = 50;
-export default function Judges({ base, eventId, buildings, hasMappedTables, editable, canIssueCodes }: Props) {
+export default function Judges({ base, eventId, buildings, hasMappedTables, editable, live }: Props) {
+  const canIssueCodes = editable || live;
   const columns = "grid gap-3 md:gap-2 " + (canIssueCodes
     ? "md:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,.85fr)_5rem_11.25rem]"
     : editable ? "md:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,.85fr)_5rem_2rem]"
@@ -98,7 +99,7 @@ export default function Judges({ base, eventId, buildings, hasMappedTables, edit
         building_id: fields.get("building_id") || null,
         checked_in: fields.has("checked_in"),
       });
-      setJudges(previous => [...previous, judge]);
+      setJudges(previous => live ? [judge, ...previous] : [...previous, judge]);
       setAdding(false);
       setNotice(`Added ${judge.name}.`);
     } catch (err) {
@@ -276,7 +277,7 @@ export default function Judges({ base, eventId, buildings, hasMappedTables, edit
     const details = judge && { ...judge, ...drafts[judge.id] };
     return <fieldset disabled={busy} className={columns + " judge-row min-w-0 items-center border-t border-slate-200 px-4 py-3"}>
         <label><span className="md:sr-only">Name</span>
-          <input name="name" value={details?.name} required maxLength={100} placeholder="Judge name" readOnly={!editable}
+          <input name="name" value={details?.name} required maxLength={100} placeholder="Judge name" readOnly={!!judge && !editable}
             onChange={event => judge && edit(judge.id, "name", event.target.value)}
             onBlur={event => {
               if (judge && drafts[judge.id]?.name !== undefined) saveField(judge, "name", event.target.value);
@@ -284,7 +285,7 @@ export default function Judges({ base, eventId, buildings, hasMappedTables, edit
             onKeyDown={event => { if (judge && event.key === "Enter") event.currentTarget.blur(); }}/>
         </label>
         <label><span className="md:sr-only">Email</span>
-          <input name="email" type="email" value={details ? details.email ?? "" : undefined} placeholder="Optional" readOnly={!editable}
+          <input name="email" type="email" value={details ? details.email ?? "" : undefined} placeholder="Optional" readOnly={!!judge && !editable}
             onChange={event => judge && edit(judge.id, "email", event.target.value || null)}
             onBlur={event => {
               if (judge && drafts[judge.id]?.email !== undefined) saveField(judge, "email", event.target.value || null);
@@ -292,15 +293,16 @@ export default function Judges({ base, eventId, buildings, hasMappedTables, edit
             onKeyDown={event => { if (judge && event.key === "Enter") event.currentTarget.blur(); }}/>
         </label>
         <label><span className="md:sr-only">Building</span>
-          <select name="building_id" value={details ? details.building_id ?? "" : undefined} disabled={!editable}
+          <select name="building_id" value={details ? details.building_id ?? "" : undefined} disabled={!editable && !live}
             defaultValue={judge ? undefined : ""}
             onChange={event => judge && saveField(judge, "building_id", event.target.value || null)}>
-            <option value="">Unassigned</option>
+            <option value="" disabled={live && details?.checked_in}>Unassigned</option>
             {buildings.map(building => <option key={building.id} value={building.id}>{building.name}</option>)}
           </select>
         </label>
         <label className="flex min-h-11 items-center gap-2 md:justify-center">
-          <input name="checked_in" type="checkbox" checked={details?.checked_in} disabled={!editable}
+          <input name="checked_in" type="checkbox" checked={details?.checked_in}
+            disabled={!editable && !(live && (details?.checked_in || (details?.building_id && judge?.personal_code)))}
             onChange={event => judge && saveField(judge, "checked_in", event.target.checked)}
             className="max-h-5 min-h-0! w-5! accent-orange-600"/>
           <span className="md:sr-only">Checked in</span>
@@ -352,9 +354,12 @@ export default function Judges({ base, eventId, buildings, hasMappedTables, edit
             <button type="button" disabled={busy || loading || !!assignHint}
               aria-describedby={!loading && assignHint ? "assign-building-hint" : undefined}
               onClick={() => void assignBuildings()}>Auto-assign buildings</button>
+          </>}
+          {(editable || live) &&
             <button type="button" disabled={busy || loading} onClick={() => setAdding(value => !value)}>
               {adding ? "Cancel new judge" : "+ Add judge"}
-            </button>
+            </button>}
+          {editable && <>
             <button type="button" disabled={busy || loading} onClick={() => {
               setImportError("");
               importDialog.current?.showModal();
