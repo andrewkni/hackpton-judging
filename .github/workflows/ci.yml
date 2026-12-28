@@ -37,11 +37,21 @@ jobs:
         with:
           python-version: "3.13"
           cache: pip
-          cache-dependency-path: backend/requirements.txt
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/optimizer/requirements.txt
 
       - name: Install backend dependencies
         working-directory: backend
         run: python -m pip install -r requirements.txt
+
+      - name: Build C++ batch selector
+        working-directory: backend
+        run: |
+          python -m pip install -r optimizer/requirements.txt
+          cmake -S optimizer -B optimizer/build -DCMAKE_BUILD_TYPE=Release
+          cmake --build optimizer/build
+          python -c "import optimizer._native"
 
       - name: Apply database migrations
         working-directory: backend

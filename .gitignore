@@ -12,6 +12,8 @@ __pycache__/
 .ruff_cache/
 .coverage
 htmlcov/
+/backend/optimizer/build/
+/backend/optimizer/_native*.so
 
 # Next.js and TypeScript
 node_modules/
