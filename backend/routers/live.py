@@ -222,7 +222,8 @@ def dashboard(event_id: UUID, response: Response, session: Session = Depends(get
     return {
         "event_status": event.status, "server_time": now, "judges": rows,
         "teams": [
-            {"id": team.id, "name": team.project_name, "building": buildings.get(team.building_id),
+            {"id": team.id, "name": team.project_name, "main_track": team.main_track,
+             "building": buildings.get(team.building_id),
              "table": team.table_number, "status": team.status, "availability": data.team_availability(team),
              "submitted": data.submitted[team.id], "pending": data.pending[team.id], "points": data.points[team.id]}
             for team in data.teams.values()

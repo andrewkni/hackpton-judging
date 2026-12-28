@@ -5,6 +5,7 @@ import Link from "next/link";
 import Judges from "./Judges";
 import PracticeRound from "./PracticeRound";
 import LiveDashboard from "./LiveDashboard";
+import FinalistSelection from "./FinalistSelection";
 import Roster from "./Roster";
 import MoveTables from "./MoveTables";
 import RoomTables from "./RoomTables";
@@ -19,7 +20,7 @@ const steps = [
   { path: "/teams", title: "Teams & Devpost" },
   { path: "/practice", title: "Practice round" },
   { path: "/live", title: "Begin judging" },
-  { path: "/finalists", title: "Finalist selection", pending: "Top teams by main track will appear here after judging." },
+  { path: "/finalists", title: "Finalist selection" },
 ];
 
 export default function Setup({ pathname, signOut }: {
@@ -175,11 +176,11 @@ export default function Setup({ pathname, signOut }: {
           <button className="primary" onClick={() => open("event")}>Create event</button>
         </section> : <>
           {!editable && step.path !== "/live" && <p className="mb-4">This event is {current.status}. Setup is read-only.</p>}
-          {step.pending ? <section className="p-5"><h2>{step.title}</h2><p>{step.pending}</p></section> :
-          step.path === "/live" ? <LiveDashboard key={selected} base={base} eventStatus={current.status}
+          {step.path === "/live" ? <LiveDashboard key={selected} base={base} eventStatus={current.status}
             onStarted={() => setEvents(previous => previous.map(event =>
               event.id === selected ? { ...event, status: "live" } : event
             ))}/> :
+          step.path === "/finalists" ? <FinalistSelection key={selected} base={base}/> :
           step.path === "/practice" ? <PracticeRound key={selected} base={base} buildings={buildings}/> :
           step.path === "/judges" ? <Judges key={selected} base={base} eventId={current.join_code}
             buildings={buildings} hasMappedTables={tables.length > 0} editable={editable}

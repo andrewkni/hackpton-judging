@@ -15,7 +15,7 @@ type Team = {
 type Dashboard = { event_status: string; server_time: string; judges: Judge[]; teams: Team[] };
 type BatchEntry = { id: string; judge_name: string; assigned_at: string; ended_at: string | null;
   state: "active" | "submitted" | "abandoned"; notes: string };
-const tabs = { judges: "Judges", teams: "Teams", log: "Batch log" } as const;
+const tabs = { summary: "Summary", judges: "Judges", teams: "Teams", log: "Batch log" } as const;
 const batchState = { active: "In progress", submitted: "Submitted", abandoned: "Abandoned" };
 
 const teamAvailability: Record<string, string> = {
@@ -42,7 +42,7 @@ export default function LiveDashboard({ base, eventStatus, onStarted }: {
   const path = base + "/live";
   const [dashboard, setDashboard] = useState<Dashboard>();
   const [log, setLog] = useState<BatchEntry[]>();
-  const [tab, setTab] = useState<keyof typeof tabs>("judges");
+  const [tab, setTab] = useState<keyof typeof tabs>("summary");
   const [query, setQuery] = useState("");
   const [oldestFirst, setOldestFirst] = useState(false);
   const [pending, setPending] = useState<string>();
@@ -129,6 +129,20 @@ export default function LiveDashboard({ base, eventStatus, onStarted }: {
   const activeTeams = dashboard?.teams.filter(team => team.status === "active") ?? [];
   const submitted = activeTeams.reduce((sum, team) => sum + team.submitted, 0);
   const awaiting = activeTeams.reduce((sum, team) => sum + team.pending, 0);
+  const totalReviews = activeTeams.length * 3;
+  const reviewProgress = totalReviews ? Math.round(submitted / totalReviews * 100) : 0;
+  const fullyReviewed = activeTeams.filter(team => team.submitted >= 3).length;
+  const overallCompletion = activeTeams.length ? Math.round(fullyReviewed / activeTeams.length * 100) : 0;
+  const buildingProgress = Array.from(activeTeams.reduce((groups, team) => {
+    const name = team.building ?? "Unassigned";
+    const group = groups.get(name) ?? { total: 0, completed: 0 };
+    group.total += 1;
+    if (team.submitted >= 3) group.completed += 1;
+    groups.set(name, group);
+    return groups;
+  }, new Map<string, { total: number; completed: number }>()).entries())
+    .map(([name, counts]) => ({ name, ...counts, percent: Math.round(counts.completed / counts.total * 100) }))
+    .sort((left, right) => left.name.localeCompare(right.name));
 
   return <div className="grid gap-4">
     {status === "setup" && <Readiness key={readinessRevision} base={base} starting={!!pending}
@@ -138,11 +152,15 @@ export default function LiveDashboard({ base, eventStatus, onStarted }: {
         <div>
           <h2>{status === "setup" ? "Judging dashboard" : status === "closed" ? "Judging closed" : "Live judging"}</h2>
           {dashboard && status !== "setup" && <p>
-            {submitted} of {activeTeams.length * 3} submitted reviews · {awaiting} pending · {activeTeams.filter(team => team.submitted === 3).length} fully reviewed
+            {submitted} / {totalReviews} reviews done · {reviewProgress}% estimated · {awaiting} pending · {fullyReviewed} fully reviewed
           </p>}
         </div>
         <button type="button" onClick={() => setRefresh(value => value + 1)} disabled={!!pending}>Refresh dashboard</button>
       </div>
+      {dashboard && status !== "setup" && <div className="h-2.5 overflow-hidden rounded-full bg-slate-200" role="progressbar"
+        aria-label="Estimated review progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={reviewProgress}>
+        <div className="h-full rounded-full bg-orange-500 transition-[width]" style={{ width: `${reviewProgress}%` }}/>
+      </div>}
       {(error || loadError) && <p role="alert" className="text-red-800!">{error || loadError}</p>}
       {!dashboard && !loadError && <p role="status">Loading dashboard…</p>}
       {dashboard && <>
@@ -152,8 +170,8 @@ export default function LiveDashboard({ base, eventStatus, onStarted }: {
               onClick={() => { setTab(item); setQuery(""); }} aria-pressed={tab === item}
               className={tab === item ? "primary" : ""}>{tabs[item]}</button>)}
           </div>
-          <input className="min-w-0 grow" type="search" placeholder={`Search ${tabs[tab].toLowerCase()}`}
-            aria-label={`Search ${tabs[tab].toLowerCase()}`} value={query} onChange={event => setQuery(event.target.value)}/>
+          {tab !== "summary" && <input className="min-w-0 grow" type="search" placeholder={`Search ${tabs[tab].toLowerCase()}`}
+            aria-label={`Search ${tabs[tab].toLowerCase()}`} value={query} onChange={event => setQuery(event.target.value)}/>}
           {tab === "judges" && <button type="button" aria-pressed={oldestFirst} onClick={() => setOldestFirst(value => !value)}>
             Longest on batch
           </button>}
@@ -223,6 +241,36 @@ export default function LiveDashboard({ base, eventStatus, onStarted }: {
             </tr>)}
           </tbody>
         </table>}
+        {tab === "summary" && <div className="grid gap-3 lg:grid-cols-[minmax(250px,0.8fr)_minmax(0,1.2fr)]">
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+            <h3 className="font-semibold">Fully reviewed teams</h3>
+            <p className="mt-2 flex items-baseline gap-2">
+              <strong className="text-3xl text-slate-900">{fullyReviewed}</strong>
+              <span>of {activeTeams.length} active teams · {overallCompletion}%</span>
+            </p>
+            <div className="mt-3 h-3 overflow-hidden rounded-full bg-slate-200" role="progressbar"
+              aria-label="Overall team completion" aria-valuemin={0} aria-valuemax={100} aria-valuenow={overallCompletion}>
+              <div className="h-full rounded-full bg-orange-500 transition-[width]" style={{ width: `${overallCompletion}%` }}/>
+            </div>
+          </div>
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+            <h3 className="font-semibold">Completed teams by building</h3>
+            {!buildingProgress.length ? <p className="mt-2">No active teams to summarize.</p> :
+              <ul className="mt-3 grid gap-4">
+                {buildingProgress.map(building => <li key={building.name}>
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                    <strong>{building.name}</strong>
+                    <span className="text-sm text-slate-600">{building.completed} / {building.total} · {building.percent}%</span>
+                  </div>
+                  <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-slate-200" role="progressbar"
+                    aria-label={`${building.name} team completion`} aria-valuemin={0} aria-valuemax={100}
+                    aria-valuenow={building.percent}>
+                    <div className="h-full rounded-full bg-orange-500 transition-[width]" style={{ width: `${building.percent}%` }}/>
+                  </div>
+                </li>)}
+              </ul>}
+          </div>
+        </div>}
         {tab === "log" && <>
           {!batches && !loadError && <p role="status">Loading batch log…</p>}
           {batches && !batches.length && <p>No batches to show.</p>}
