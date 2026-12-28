@@ -2,6 +2,7 @@ from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, Text, UniqueConstraint, func, text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from models import Base
@@ -50,3 +51,15 @@ class LiveVisit(Base):
     rank: Mapped[int | None]
     held: Mapped[bool]
     review_slot: Mapped[int | None]
+
+
+class BatchCorrection(Base):
+    __tablename__ = "batch_corrections"
+
+    batch_id: Mapped[UUID] = mapped_column(ForeignKey("live_batches.id"), primary_key=True)
+    version: Mapped[int] = mapped_column(primary_key=True)
+    organizer_id: Mapped[UUID] = mapped_column(ForeignKey("organizers.id"))
+    corrected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    reason: Mapped[str] = mapped_column(Text)
+    before: Mapped[dict] = mapped_column(JSONB)
+    after: Mapped[dict] = mapped_column(JSONB)

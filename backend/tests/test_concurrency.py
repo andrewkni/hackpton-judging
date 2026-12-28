@@ -143,3 +143,18 @@ def test_pending_third_review_blocks_concurrent_assignments(rehearsal):
     assert len(active) == 5
     assert all((team["submitted"], team["pending"]) == (2, 1) for team in active)
     assert sum(t["points"] for t in active) == 12
+
+
+def test_concurrent_corrections_preserve_one_revision(live, rehearsal):
+    base, alice, _ = live
+    batch = alice.post(base + "/judge/batch").json()["attempt"]
+    payload = {"version": 0, "outcomes": ["evaluated"] * 5, "ranking": [1, 2, 3]}
+    assert alice.post(base + "/judge/batches/" + batch["id"] + "/submit", json=payload).is_success
+    path = base + "/batch-log/" + batch["id"]
+    owner = rehearsal.owner
+    responses = race(*(lambda note=note: owner.patch(path, json=payload | {"version": 1, "notes": note})
+                       for note in ("one", "two")))
+    assert sorted(response.status_code for response in responses) == [200, 409]
+    result = owner.get(path).json()
+    assert len(result["history"]) == 1
+    assert result["history"][0]["after"]["notes"] == result["notes"]

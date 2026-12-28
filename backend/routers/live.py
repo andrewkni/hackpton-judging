@@ -12,7 +12,8 @@ from sqlalchemy.orm import Session, joinedload, raiseload
 from auth import OrganizerAccess, require_organizer
 from database import get_session
 from models.judge import Judge
-from models.live import LiveBatch, LiveVisit
+from models.live import BatchCorrection, LiveBatch, LiveVisit
+from models.organizer import Organizer
 from models.team import Team
 from models.venue import Building, Event
 from optimizer import Candidate, select_batch
@@ -36,6 +37,28 @@ class Abandon(BaseModel):
 
 class LiveProgress(Progress):
     notes: str | None = Field(default=None, max_length=2000, pattern=r"^[^\x00]*$")
+
+
+class Correction(LiveProgress):
+    reason: str = Field(default="", max_length=500, pattern=r"^[^\x00]*$")
+
+
+def validate_progress(data: Progress, submit: bool):
+    evaluated = {index for index, outcome in enumerate(data.outcomes, start=1) if outcome == "evaluated"}
+    if len(set(data.ranking)) != len(data.ranking) or set(data.ranking) - evaluated:
+        raise HTTPException(422, "Rank distinct evaluated projects only.")
+    if submit and (None in data.outcomes or len(data.ranking) != min(3, len(evaluated))):
+        raise HTTPException(422, "Finish every visit and rank the required projects before submitting.")
+
+
+def ballot(batch: LiveBatch):
+    return {
+        "notes": batch.notes,
+        "outcomes": [visit.outcome for visit in batch.visits],
+        "ranking": [visit.position for visit in sorted(
+            (visit for visit in batch.visits if visit.rank is not None), key=lambda visit: visit.rank
+        )],
+    }
 
 
 class EventBatches:
@@ -138,7 +161,7 @@ class EventBatches:
         visits = batch.visits
         return {
             "id": batch.id, "batch_number": self.batch_numbers.get(batch.id, self.completed[batch.judge_id] + 1),
-            "state": batch.state, "version": batch.version, "notes": batch.notes,
+            "state": batch.state, "version": batch.version, **ballot(batch),
             "organizer_entered": batch.organizer_updated_by is not None,
             "assigned_at": batch.assigned_at, "submitted_at": batch.ended_at if batch.state == "submitted" else None,
             "projects": [
@@ -146,10 +169,6 @@ class EventBatches:
                  "room": self.teams[visit.team_id].location.room.name, "sample": False}
                 for visit in visits
             ],
-            "outcomes": [visit.outcome for visit in visits],
-            "ranking": [visit.position for visit in sorted(
-                (visit for visit in visits if visit.rank is not None), key=lambda visit: visit.rank
-            )],
         }
 
     def judge_view(self, judge: Judge):
@@ -202,6 +221,28 @@ def start(event_id: UUID, session: Session = Depends(get_session)):
     return {"event_status": "live"}
 
 
+@organizer_router.post("/end")
+def end_judging(event_id: UUID, session: Session = Depends(get_session)):
+    # Serialize the cutoff with assignments and submissions. Preserve drafts so
+    # reopening can resume each judge's batch without changing submitted scores.
+    with session.begin():
+        event = lock_event(session, event_id)
+        if event.status == "setup":
+            raise HTTPException(409, "Judging has not started.")
+        event.status = "closed"
+    return {"event_status": "closed"}
+
+
+@organizer_router.post("/reopen")
+def reopen_judging(event_id: UUID, session: Session = Depends(get_session)):
+    with session.begin():
+        event = lock_event(session, event_id)
+        if event.status == "setup":
+            raise HTTPException(409, "Start judging from the readiness check.")
+        event.status = "live"
+    return {"event_status": "live"}
+
+
 @organizer_router.get("/dashboard")
 def dashboard(event_id: UUID, response: Response, session: Session = Depends(get_session)):
     event = require_event(session, event_id)
@@ -242,15 +283,95 @@ def dashboard(event_id: UUID, response: Response, session: Session = Depends(get
 def batch_log(event_id: UUID, response: Response, session: Session = Depends(get_session)):
     require_event(session, event_id)
     response.headers["Cache-Control"] = "no-store"
+    edited = select(BatchCorrection.batch_id).where(BatchCorrection.batch_id == LiveBatch.id).exists()
     rows = session.execute(
-        select(LiveBatch.id, Judge.name.label("judge_name"), LiveBatch.assigned_at,
-               LiveBatch.ended_at, LiveBatch.state, LiveBatch.notes,
+        select(LiveBatch.id, LiveBatch.judge_id, Judge.name.label("judge_name"), LiveBatch.assigned_at,
+               LiveBatch.ended_at, LiveBatch.state, LiveBatch.notes, edited.label("edited"),
                LiveBatch.organizer_updated_by.is_not(None).label("organizer_entered"))
         .join(Judge, Judge.id == LiveBatch.judge_id)
         .where(LiveBatch.event_id == event_id)
-        .order_by(LiveBatch.assigned_at.desc(), LiveBatch.id.desc())
+        .order_by(LiveBatch.assigned_at, LiveBatch.id)
     ).mappings()
-    return [dict(row) for row in rows]
+    entries = {}
+    completed = Counter()
+    for row in rows:
+        entries[row.id] = dict(row, batch_number=completed[row.judge_id] + 1, projects=[])
+        if row.state == "submitted":
+            completed[row.judge_id] += 1
+    projects = session.execute(
+        select(LiveVisit.batch_id, Team.project_name, Team.table_number)
+        .join(Team, Team.id == LiveVisit.team_id).where(Team.event_id == event_id)
+        .order_by(LiveVisit.position)
+    )
+    for batch_id, name, table in projects:
+        if batch_id in entries:
+            entries[batch_id]["projects"].append({"name": name, "table": table})
+    return list(reversed(entries.values()))
+
+
+def batch_details(session: Session, state: EventBatches, batch: LiveBatch):
+    history = session.execute(
+        select(BatchCorrection, Organizer.username, Organizer.email)
+        .join(Organizer, Organizer.id == BatchCorrection.organizer_id)
+        .where(BatchCorrection.batch_id == batch.id).order_by(BatchCorrection.version.desc())
+    )
+    return {
+        **state.batch_view(batch),
+        "judge_name": session.get(Judge, batch.judge_id).name,
+        "points": [(4 - v.rank if v.rank else 0)
+                   if batch.state == "submitted" and v.outcome == "evaluated" else None for v in batch.visits],
+        "history": [
+            {"organizer": username or email, "corrected_at": change.corrected_at,
+             "reason": change.reason, "before": change.before, "after": change.after}
+            for change, username, email in history
+        ],
+    }
+
+
+@organizer_router.get("/batch-log/{batch_id}")
+def read_batch(event_id: UUID, batch_id: UUID, response: Response, session: Session = Depends(get_session)):
+    response.headers["Cache-Control"] = "no-store"
+    event = require_event(session, event_id)
+    batch = event_record(session, LiveBatch, event_id, batch_id)
+    return batch_details(session, EventBatches(session, event), batch)
+
+
+@organizer_router.patch("/batch-log/{batch_id}")
+def correct_batch(event_id: UUID, batch_id: UUID, data: Correction,
+                  access: OrganizerAccess = Depends(require_organizer), session: Session = Depends(get_session)):
+    with session.begin():
+        # Closed events still accept audited corrections. Serialize with new assignments.
+        event = lock_event(session, event_id)
+        batch = event_record(session, LiveBatch, event_id, batch_id)
+        if event.status not in ("live", "closed") or batch.state != "submitted":
+            raise HTTPException(409, "Only submitted batches can be corrected.")
+        if data.version != batch.version:
+            raise HTTPException(409, "Another organizer edited this batch. Reload it before making changes.")
+        validate_progress(data, submit=True)
+        state = EventBatches(session, event)
+        before = ballot(batch)
+        ranks = {position: rank for rank, position in enumerate(data.ranking, start=1)}
+        for visit, outcome in zip(batch.visits, data.outcomes, strict=True):
+            if outcome == "absent":
+                visit.review_slot = None
+            elif visit.review_slot is None:
+                # Reservations count too, even before the judge records an outcome.
+                free = set(range(1, REVIEWS_PER_TEAM + 1)) - state.slots[visit.team_id]
+                if not free:
+                    name = state.teams[visit.team_id].project_name
+                    raise HTTPException(409, f"{name} already has three submitted or reserved reviews.")
+                visit.review_slot = min(free)
+            visit.outcome = outcome
+            visit.rank = ranks.get(visit.position)
+        if data.notes is not None:
+            batch.notes = data.notes
+        after = ballot(batch)
+        if after != before:
+            batch.version += 1
+            session.add(BatchCorrection(batch_id=batch.id, version=batch.version, organizer_id=access.account_id,
+                                        reason=data.reason.strip(), before=before, after=after))
+            session.flush()
+        return batch_details(session, state, batch)
 
 
 @organizer_router.post("/judges/{judge_id}/pause")
@@ -373,12 +494,7 @@ def write_batch(event_id: UUID, batch_id: UUID, data: LiveProgress, session: Ses
             raise HTTPException(409, "This batch is closed for edits. Reload your judging status.")
         if data.version != batch.version:
             raise HTTPException(409, "The batch changed on another device. Reload your saved work.")
-        evaluated = {index for index, outcome in enumerate(data.outcomes, start=1) if outcome == "evaluated"}
-        if len(set(data.ranking)) != len(data.ranking) or set(data.ranking) - evaluated:
-            raise HTTPException(422, "Rank distinct evaluated projects only.")
-        if submit and (None in data.outcomes or len(data.ranking) != min(3, len(evaluated))):
-            raise HTTPException(422, "Finish every visit and rank the required projects before submitting.")
-
+        validate_progress(data, submit)
         ranks = {position: rank for rank, position in enumerate(data.ranking, start=1)}
         for visit, outcome in zip(batch.visits, data.outcomes, strict=True):
             if visit.outcome is not None and visit.outcome != outcome:

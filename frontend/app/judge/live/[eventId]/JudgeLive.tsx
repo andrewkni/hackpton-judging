@@ -32,7 +32,11 @@ export default function JudgeLive({ eventId }: { eventId: string }) {
   const [newBatchNotice, setNewBatchNotice] = useState<{ id: string; number: number }>();
 
   const receiveView = useCallback((updated: View, announceNewBatch = false) => {
-    if (announceNewBatch && hasLoadedView.current && !viewRef.current?.attempt && updated.attempt) {
+    if (updated.status === "closed") {
+      setRequested(false);
+      setSubmitPhase(undefined);
+      setNewBatchNotice(undefined);
+    } else if (announceNewBatch && hasLoadedView.current && !viewRef.current?.attempt && updated.attempt) {
       setNewBatchNotice({ id: updated.attempt.id, number: updated.attempt.batch_number ?? 1 });
     }
     viewRef.current = updated;
@@ -49,7 +53,7 @@ export default function JudgeLive({ eventId }: { eventId: string }) {
   // refresh must not silently rebase their notes onto another device's edit.
   const editingNotes = notes && notes.batchId === view?.attempt?.id && notes.value !== view.attempt.notes;
   useEffect(() => {
-    if (busy || signedOut || editingNotes) return;
+    if (busy || signedOut) return;
     let active = true;
     let inFlight = false;
     async function refresh() {
@@ -58,6 +62,11 @@ export default function JudgeLive({ eventId }: { eventId: string }) {
       try {
         const updated = await api<View>(base);
         if (!active) return;
+        const draft = viewRef.current?.attempt;
+        if (editingNotes && draft && draft.id === updated.attempt?.id) {
+          // Show the cutoff immediately, keeping the original draft version.
+          updated.attempt = draft;
+        }
         if (updated.status === "setup") {
           router.replace("/practice/" + eventId);
           return;
@@ -173,14 +182,16 @@ export default function JudgeLive({ eventId }: { eventId: string }) {
   </section></main>;
 
   const batch = view?.attempt;
-  if (view?.status === "workload_limit" && !batch) return <main className="wrap max-w-xl! px-1 py-5">
+  const closed = view?.status === "closed";
+  if (closed || (view?.status === "workload_limit" && !batch)) return <main className="wrap max-w-xl! px-1 py-5">
     <section className="p-6 text-center" role="status">
       <div className="mx-auto mb-4 flex size-12 items-center justify-center rounded-full bg-orange-100 text-xl font-bold text-orange-800" aria-hidden="true">
         ✓
       </div>
       {error && <p role="alert" className="text-red-800!">{error}</p>}
-      <h1>Congratulations!</h1>
-      <p className="mt-3">You have met the specified batch limit.</p>
+      <h1>{closed ? "Judging has ended" : "Congratulations!"}</h1>
+      {!closed && <p className="mt-3">You have met the specified batch limit.</p>}
+      {closed && batch && <p className="mt-3">Your unfinished batch is on hold. Only submitted reviews count.</p>}
       <p className="mt-2">Thank you so much for volunteering to judge!</p>
     </section>
   </main>;

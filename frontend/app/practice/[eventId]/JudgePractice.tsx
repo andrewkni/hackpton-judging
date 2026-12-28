@@ -37,7 +37,7 @@ export default function JudgePractice({ eventId }: { eventId: string }) {
   useEffect(() => { void load(); }, [base]);
 
   useEffect(() => {
-    if (view?.event_status === "live") router.replace("/judge/live/" + eventId);
+    if (view?.event_status === "live" || view?.event_status === "closed") router.replace("/judge/live/" + eventId);
   }, [view?.event_status, router, eventId]);
 
   const waiting = view?.event_status === "setup" && !busy && !login && !draft;

@@ -157,7 +157,7 @@ export default function Setup({ pathname, signOut }: {
             aria-current={step === item ? "step" : undefined}
             className={`flex items-center gap-3 rounded-lg p-3 text-sm font-semibold ${step === item ? "bg-orange-50 text-slate-950" : "text-slate-600 hover:bg-slate-50"}`}>
             <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-full ${step === item ? "bg-orange-500 text-white" : "bg-slate-100 text-slate-600"}`}>{index + 1}</span>
-            {item.title}
+            {item.path === "/live" && current?.status === "closed" ? "Judging closed" : item.title}
           </Link>)}
         </nav>
         {!loading && !!events.length && <div className="mx-3 mt-3 border-t border-slate-100 pt-3 text-xs text-slate-500">{tables.length} tables mapped <span aria-hidden="true">·</span> {teams.length} teams</div>}
@@ -184,8 +184,8 @@ export default function Setup({ pathname, signOut }: {
               : "Live judging · Only tables and teams outside active batches can move."}
           </p>}
           {step.path === "/live" ? <LiveDashboard key={selected} base={base} eventStatus={current.status}
-            onStarted={() => setEvents(previous => previous.map(event =>
-              event.id === selected ? { ...event, status: "live" } : event
+            eventName={current.name} onStatusChange={status => setEvents(previous => previous.map(event =>
+              event.id === selected ? { ...event, status } : event
             ))}/> :
           step.path === "/finalists" ? <FinalistSelection key={selected} base={base}/> :
           step.path === "/practice" ? <PracticeRound key={selected} base={base} buildings={buildings}/> :
