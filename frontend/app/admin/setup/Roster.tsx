@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { api, type Room, type TableLocation, type Team } from "../../../lib/api";
+import Link from "next/link";
 import DevpostImport from "./DevpostImport";
 import TrashButton from "./TrashButton";
 
@@ -7,6 +8,7 @@ type Props = {
   base: string;
   teams: Team[];
   tables: TableLocation[];
+  availableTables: number;
   rooms: Room[];
   editable: boolean;
   live: boolean;
@@ -15,7 +17,7 @@ type Props = {
   onSaved: (message: string) => void;
 };
 
-export default function Roster({base, teams, tables, rooms, editable, live, buildingName, onRegister, onSaved}: Props) {
+export default function Roster({base, teams, tables, availableTables, rooms, editable, live, buildingName, onRegister, onSaved}: Props) {
   const [assigning, setAssigning] = useState(false);
   const [preview, setPreview] = useState<Record<string, number>>();
   const [draft, setDraft] = useState<Record<string,string>>({});
@@ -92,31 +94,13 @@ export default function Roster({base, teams, tables, rooms, editable, live, buil
   }
 
   return <>
-    {editable && !assigning && <fieldset disabled={busy || changes > 0}>
-      <DevpostImport base={base} teamCount={teams.length} onSaved={count => onSaved("Imported " + count + " Devpost projects")}/>
-    </fieldset>}
-    {editable && !assigning && !!teams.length && <section style={{overflow:"visible"}} className="mb-6 flex flex-wrap items-center justify-between gap-3 p-5">
-      <div><h2>Table assignments</h2>
-        <p>{assigned} assigned · {teams.length - assigned} unassigned</p>
-        {shortage > 0 && <p className="text-amber-800">Map {shortage} more tables to place all projects.</p>}
-      </div>
-      <div className="flex flex-wrap gap-2">
-        <button className="text-red-700" disabled={busy || !assigned || changes > 0}
-          onClick={()=>submit("clear")}>Delete table assignments</button>
-        <span className="group relative" tabIndex={reason ? 0 : undefined} aria-label={reason || undefined}>
-          <button className="primary auto-assign" disabled={busy || !!reason} onClick={()=>{setAssigning(true);setSearch("");setError("");}}>
-            Assign table numbers
-          </button>
-          {reason && <span role="tooltip" className="pointer-events-none absolute right-0 bottom-full z-10 mb-1 hidden rounded-md bg-slate-900 px-3 py-2 text-xs text-white group-hover:block group-focus:block">{reason}</span>}
-        </span>
-      </div>
-    </section>}
     <section>
       <div className="flex flex-wrap items-center justify-between gap-3 p-5">
         <div><h2>{preview ? "Review table assignments" : assigning ? "Table number overrides" : "Teams"} ({teams.length})</h2>
           {editable && <p>{preview ? "Check the proposed placements before saving." : assigning ?
             "Enter any fixed table numbers below. Leave Auto cells blank to fill remaining tables in Devpost URL order." :
             "Edit table numbers directly. Clear a cell to unassign its team."}</p>}
+          {!assigning && <p className="text-sm text-slate-600">{availableTables} tables available · <Link className="underline" href="/admin/setup/venues" scroll={false}>Edit table map</Link></p>}
         </div>
         <div className="flex flex-wrap gap-2">
           {!!teams.length && <input type="search" aria-label="Search teams" placeholder="Search roster" value={search} onChange={e=>setSearch(e.target.value)}/>}
@@ -164,5 +148,24 @@ export default function Roster({base, teams, tables, rooms, editable, live, buil
         </tr>)}</tbody>
       </table></div> : <p className="px-5 pb-6">{search ? "No matching teams." : "No teams registered yet."}</p>}
     </section>
+    {editable && !assigning && !!teams.length && <section style={{overflow:"visible"}} className="mt-4 flex flex-wrap items-center justify-between gap-3 p-5">
+      <div><h2>Table assignments</h2>
+        <p>{assigned} assigned · {teams.length - assigned} unassigned</p>
+        {shortage > 0 && <p className="text-amber-800">Map {shortage} more tables to place all projects.</p>}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <button className="text-red-700" disabled={busy || !assigned || changes > 0}
+          onClick={()=>submit("clear")}>Delete table assignments</button>
+        <span className="group relative" tabIndex={reason ? 0 : undefined} aria-label={reason || undefined}>
+          <button className="primary auto-assign" disabled={busy || !!reason} onClick={()=>{setAssigning(true);setSearch("");setError("");}}>
+            Assign table numbers
+          </button>
+          {reason && <span role="tooltip" className="pointer-events-none absolute right-0 bottom-full z-10 mb-1 hidden rounded-md bg-slate-900 px-3 py-2 text-xs text-white group-hover:block group-focus:block">{reason}</span>}
+        </span>
+      </div>
+    </section>}
+    {editable && !assigning && <fieldset disabled={busy || changes > 0} className="mt-4">
+      <DevpostImport base={base} teamCount={teams.length} onSaved={count => onSaved("Imported " + count + " Devpost projects")}/>
+    </fieldset>}
   </>;
 }

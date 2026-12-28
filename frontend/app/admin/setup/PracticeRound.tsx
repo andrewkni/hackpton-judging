@@ -60,21 +60,6 @@ export default function PracticeRound({ base, buildings }: { base: string; build
     </div>
     {error && <p role="alert" className="mt-3 text-red-800!">{error}</p>}
     {round && <>
-      <div className="mt-4 flex flex-wrap items-end gap-2">
-        <label className="min-w-0 grow">Judge sign-in page
-          <input readOnly value={link} onFocus={event => event.target.select()}/>
-        </label>
-        <button type="button" onClick={async () => {
-          try {
-            await navigator.clipboard.writeText(link);
-            setNotice("Practice link copied.");
-          } catch {
-            setNotice("Select the practice link and copy it.");
-          }
-        }}>Copy link</button>
-      </div>
-      <p className="mt-2">Event ID <strong className="font-mono">{round.event_id}</strong>. Issue each judge a personal code from Judges &amp; check-in.</p>
-      {notice && <p className="mt-2" role="status">{notice}</p>}
       <ul className="mt-4 divide-y divide-slate-200 border-t border-slate-200">
         {round.judges.map(judge => {
           const issues = [
@@ -92,6 +77,21 @@ export default function PracticeRound({ base, buildings }: { base: string; build
         })}
       </ul>
       {!round.judges.length && <p className="mt-3">Add judges in Step 3 to get started.</p>}
+      <div className="mt-5 flex flex-wrap items-end gap-2 border-t border-slate-200 pt-4">
+        <label className="min-w-0 grow">Judge sign-in page
+          <input readOnly value={link} onFocus={event => event.target.select()}/>
+        </label>
+        <button type="button" onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(link);
+            setNotice("Practice link copied.");
+          } catch {
+            setNotice("Select the practice link and copy it.");
+          }
+        }}>Copy link</button>
+      </div>
+      <p className="mt-2">Event ID <strong className="font-mono">{round.event_id}</strong>. Issue each judge a personal code from Judges &amp; check-in.</p>
+      {notice && <p className="mt-2" role="status">{notice}</p>}
     </>}
   </section>;
 }

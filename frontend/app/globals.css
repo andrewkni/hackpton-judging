@@ -34,6 +34,19 @@ input.table-cell-input[aria-invalid="true"] { border-color: #c62c32; color: #991
 
 html:has(.setup-workspace) { scrollbar-gutter: stable; }
 
+@keyframes setup-step-enter {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.setup-content {
+  animation: setup-step-enter 180ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .setup-content { animation: none; }
+}
+
 .judge-roster {
   max-height: 70dvh;
   overflow-y: auto;

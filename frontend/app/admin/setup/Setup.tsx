@@ -83,6 +83,16 @@ export default function Setup({ pathname, signOut }: {
 
   useEffect(() => { void load(); }, []);
 
+  useEffect(() => {
+    setNotice("");
+  }, [pathname, selected]);
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(""), 3500);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+
   function open(kind: Action, buildingId = "") {
     setAction(kind);
     setBuilding(buildingId);
@@ -166,7 +176,6 @@ export default function Setup({ pathname, signOut }: {
         {loading && <div aria-hidden="true" className="mx-3 mt-3 grid gap-2 border-t border-slate-100 pt-3"><div className="h-3 w-28 animate-pulse rounded bg-slate-100"/><div className="h-3 w-20 animate-pulse rounded bg-slate-100"/></div>}
       </aside>
       <div key={step.path} className="setup-content min-w-0">
-      {notice && <p className="mb-4 text-green-800" role="status">{notice}</p>}
       {loading ? <div aria-label="Loading event setup" aria-busy="true" className="grid gap-4">
           <div className="h-24 animate-pulse rounded-xl border border-slate-200 bg-white"/>
           <div className="h-40 animate-pulse rounded-xl border border-slate-200 bg-white"/>
@@ -235,8 +244,8 @@ export default function Setup({ pathname, signOut }: {
               {!!tables.length && <Link className="primary rounded-lg px-5 py-3 font-semibold" href="/admin/setup/judges" scroll={false}>Continue to judges →</Link>}
             </div>
           </> : <>
-          <p className="mb-4">{available.length} of {tables.length} tables available · <Link className="underline" href="/admin/setup/venues" scroll={false}>Edit table map</Link></p>
-          <Roster key={selected} base={base} teams={teams} tables={tables} editable={editable} live={live}
+          <Roster key={selected} base={base} teams={teams} tables={tables} availableTables={available.length}
+            editable={editable} live={live}
             rooms={rooms} buildingName={buildingName} onRegister={() => open("team")}
             onSaved={message => { setNotice(message); void load(selected); }}/>
           </>}
@@ -244,6 +253,9 @@ export default function Setup({ pathname, signOut }: {
       </div>
       </div>
     </main>
+    {notice && <div role="status" className="fixed bottom-5 right-5 z-30 max-w-[min(26rem,calc(100vw-2rem))] rounded-xl border border-green-200 bg-white px-4 py-3 text-sm font-semibold text-green-900 shadow-lg">
+      {notice}
+    </div>}
     <dialog ref={dialog} aria-labelledby="form-title" onCancel={e => { if (saving) e.preventDefault(); }}>
       <form key={action + building} className="grid gap-4" onSubmit={save}>
         <h2 id="form-title">{actions[action]}</h2>
