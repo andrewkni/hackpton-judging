@@ -13,6 +13,7 @@ class NamedInput(BaseModel):
 
 class EventResponse(NamedInput):
     id: UUID
+    join_code: str
     status: str
     max_batches_per_judge: int
 

@@ -1,4 +1,6 @@
 from models.team import Team
+from models.organizer import OrganizerEvent
+from auth import OrganizerAccess, require_organizer
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -23,15 +25,19 @@ def require_event(session: Session, event_id: UUID, *, editing=False):
 
 
 @router.get("", response_model=list[EventResponse])
-def list_events(session: Session = Depends(get_session)):
-    return session.scalars(select(Event).order_by(Event.name)).all()
+def list_events(session: Session = Depends(get_session), access: OrganizerAccess = Depends(require_organizer)):
+    statement = select(Event).where(Event.id.in_(access.events)).order_by(Event.name)
+    return session.scalars(statement).all()
 
 
 @router.post("", status_code=201, response_model=EventResponse)
-def create_event(data: NamedInput, session: Session = Depends(get_session)):
+def create_event(data: NamedInput, session: Session = Depends(get_session),
+                 access: OrganizerAccess = Depends(require_organizer)):
     with session.begin():
         event = Event(name=data.name)
         session.add(event)
+        session.flush()
+        session.add(OrganizerEvent(event_id=event.id, organizer_id=access.account_id, owns_event=True))
     return event
 
 

@@ -2,20 +2,41 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api, type Named } from "../../../lib/api";
 import TrashButton from "./TrashButton";
 
-type Judge = Named & {
+type JudgeDetails = {
   email: string | null;
   building_id: string | null;
   checked_in: boolean;
+  name: string;
 };
-type JudgeDetails = Omit<Judge, "id">;
+type Judge = JudgeDetails & {
+  id: string;
+  personal_code?: string | null;
+};
 
-type Props = { base: string; buildings: Named[]; hasMappedTables: boolean; editable: boolean };
+type Props = {
+  base: string; eventId: string; buildings: Named[];
+  hasMappedTables: boolean; editable: boolean; canIssueCodes: boolean;
+};
+function downloadCodes(entries: string[][]) {
+  const rows = [["Judge name", "Personal code"], ...entries];
+  const csv = rows.map(row => row.map(value => {
+    const safeValue = /^[\t\r\n]|^\s*[=+@-]/u.test(value) ? "'" + value : value;
+    return '"' + safeValue.replaceAll('"', '""') + '"';
+  }).join(",")).join("\r\n");
+  const url = URL.createObjectURL(new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "judge-codes.csv";
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 
 const maxCsvMb = 50;
-export default function Judges({ base, buildings, hasMappedTables, editable }: Props) {
-  const columns = "grid gap-3 " + (editable
-    ? "md:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_minmax(0,1fr)_5.5rem_2rem]"
-    : "md:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_minmax(0,1fr)_5.5rem]");
+export default function Judges({ base, eventId, buildings, hasMappedTables, editable, canIssueCodes }: Props) {
+  const columns = "grid gap-3 md:gap-2 " + (canIssueCodes
+    ? "md:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,.85fr)_5rem_11.25rem]"
+    : editable ? "md:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,.85fr)_5rem_2rem]"
+      : "md:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,.85fr)_5rem]");
   const [judges, setJudges] = useState<Judge[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -24,6 +45,9 @@ export default function Judges({ base, buildings, hasMappedTables, editable }: P
   const [error, setError] = useState("");
   const [importError, setImportError] = useState("");
   const importDialog = useRef<HTMLDialogElement>(null);
+  const codeDialog = useRef<HTMLDialogElement>(null);
+  const [codeJudge, setCodeJudge] = useState<Judge>();
+  const [codeError, setCodeError] = useState("");
   const [drafts, setDrafts] = useState<Record<string, Partial<JudgeDetails>>>({});
   const [pending, setPending] = useState(0);
   const saveQueue = useRef(Promise.resolve());
@@ -105,7 +129,7 @@ export default function Judges({ base, buildings, hasMappedTables, editable }: P
     saveQueue.current = saveQueue.current.then(async () => {
       try {
         const saved = await api<Judge>(base + "/judges/" + judge.id, { [field]: value }, "PATCH");
-        setJudges(previous => previous.map(row => row.id === saved.id ? saved : row));
+        setJudges(previous => previous.map(row => row.id === saved.id ? { ...row, ...saved } : row));
         clearDraft(judge.id, field, value);
       } catch (err) {
         setError(`Could not save ${judge.name}: ${(err as Error).message}`);
@@ -116,6 +140,13 @@ export default function Judges({ base, buildings, hasMappedTables, editable }: P
     });
   }
 
+  function mergeRoster(updated: Judge[]) {
+    setJudges(previous => {
+      const byId = new Map(previous.map(judge => [judge.id, judge]));
+      return updated.map(judge => ({ ...byId.get(judge.id), ...judge }));
+    });
+  }
+
   async function checkInAll() {
     setBusy(true);
     setError("");
@@ -123,7 +154,7 @@ export default function Judges({ base, buildings, hasMappedTables, editable }: P
     try {
       await saveQueue.current;
       const updated = await api<Judge[]>(base + "/judges/check-in-all", {});
-      setJudges(updated);
+      mergeRoster(updated);
       setNotice(`All ${updated.length} judges are checked in.`);
     } catch (err) {
       setError((err as Error).message);
@@ -145,7 +176,7 @@ export default function Judges({ base, buildings, hasMappedTables, editable }: P
     try {
       await saveQueue.current;
       const updated = await api<Judge[]>(base + "/judges/assign-buildings", {});
-      setJudges(updated);
+      mergeRoster(updated);
       setNotice("Assigned buildings to checked-in judges.");
     } catch (err) {
       setError((err as Error).message);
@@ -184,12 +215,68 @@ export default function Judges({ base, buildings, hasMappedTables, editable }: P
     }
   }
 
+  async function issueCode() {
+    if (!codeJudge) return;
+    setBusy(true);
+    setCodeError("");
+    try {
+      await saveQueue.current;
+      const issued = await api<{ code: string }>(
+        base + "/judges/" + codeJudge.id + "/access-code", {},
+      );
+      setJudges(previous => previous.map(judge => judge.id === codeJudge.id
+        ? { ...judge, personal_code: issued.code }
+        : judge));
+      codeDialog.current?.close();
+    } catch (err) {
+      setCodeError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function generateCodes() {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await saveQueue.current;
+      const result = await api<{ skipped: number }>(base + "/judges/access-codes/generate", {});
+      const updated = await api<Judge[]>(base + "/judges");
+      setJudges(updated);
+      if (result.skipped === updated.length) {
+        setNotice("No new codes were needed. Judges already have a code.");
+      }
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function exportCodes() {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await saveQueue.current;
+      const updated = await api<Judge[]>(base + "/judges");
+      setJudges(updated);
+      const entries = updated.flatMap(judge => judge.personal_code ? [[judge.name, judge.personal_code]] : []);
+      if (entries.length) downloadCodes(entries);
+      else setNotice("There are no codes to download. Generate codes first.");
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function judgeFields(judge?: Judge) {
     const details = judge && { ...judge, ...drafts[judge.id] };
-    return <fieldset disabled={busy || !editable} className={columns + " judge-row min-w-0 items-center border-t border-slate-200 px-4 py-3" +
-      (judge && !details?.email?.trim() ? " bg-yellow-100" : "")}>
+    return <fieldset disabled={busy} className={columns + " judge-row min-w-0 items-center border-t border-slate-200 px-4 py-3"}>
         <label><span className="md:sr-only">Name</span>
-          <input name="name" value={details?.name} required maxLength={100} placeholder="Judge name"
+          <input name="name" value={details?.name} required maxLength={100} placeholder="Judge name" readOnly={!editable}
             onChange={event => judge && edit(judge.id, "name", event.target.value)}
             onBlur={event => {
               if (judge && drafts[judge.id]?.name !== undefined) saveField(judge, "name", event.target.value);
@@ -197,7 +284,7 @@ export default function Judges({ base, buildings, hasMappedTables, editable }: P
             onKeyDown={event => { if (judge && event.key === "Enter") event.currentTarget.blur(); }}/>
         </label>
         <label><span className="md:sr-only">Email</span>
-          <input name="email" type="email" value={details ? details.email ?? "" : undefined} placeholder="Add email"
+          <input name="email" type="email" value={details ? details.email ?? "" : undefined} placeholder="Optional" readOnly={!editable}
             onChange={event => judge && edit(judge.id, "email", event.target.value || null)}
             onBlur={event => {
               if (judge && drafts[judge.id]?.email !== undefined) saveField(judge, "email", event.target.value || null);
@@ -205,7 +292,7 @@ export default function Judges({ base, buildings, hasMappedTables, editable }: P
             onKeyDown={event => { if (judge && event.key === "Enter") event.currentTarget.blur(); }}/>
         </label>
         <label><span className="md:sr-only">Building</span>
-          <select name="building_id" value={details ? details.building_id ?? "" : undefined}
+          <select name="building_id" value={details ? details.building_id ?? "" : undefined} disabled={!editable}
             defaultValue={judge ? undefined : ""}
             onChange={event => judge && saveField(judge, "building_id", event.target.value || null)}>
             <option value="">Unassigned</option>
@@ -213,53 +300,70 @@ export default function Judges({ base, buildings, hasMappedTables, editable }: P
           </select>
         </label>
         <label className="flex min-h-11 items-center gap-2 md:justify-center">
-          <input name="checked_in" type="checkbox" checked={details?.checked_in}
+          <input name="checked_in" type="checkbox" checked={details?.checked_in} disabled={!editable}
             onChange={event => judge && saveField(judge, "checked_in", event.target.checked)}
             className="max-h-5 min-h-0! w-5! accent-orange-600"/>
           <span className="md:sr-only">Checked in</span>
         </label>
-        {judge && editable && <div className="justify-self-end md:justify-self-center">
-          <TrashButton label={`Delete ${judge.name}`} title="Delete judge" onClick={() => void deleteJudges(judge)}/>
+        {judge && (editable || canIssueCodes) && <div className="flex min-w-0 flex-wrap items-center justify-between gap-1 md:flex-nowrap">
+          {canIssueCodes && judge.personal_code && <code aria-label="Personal code"
+            className="select-all whitespace-nowrap font-mono text-sm font-semibold md:text-[13px]">{judge.personal_code}</code>}
+          <div className="ml-auto flex shrink-0 items-center gap-1">
+            {canIssueCodes && <button type="button" className="judge-code-action"
+              aria-label={`${judge.personal_code ? "Replace" : "Issue"} code for ${judge.name}`}
+              title={judge.personal_code ? "Replace personal code" : "Issue personal code"}
+              onClick={() => {
+                setCodeJudge(judge);
+                setCodeError("");
+                codeDialog.current?.showModal();
+              }}>{judge.personal_code ? <span aria-hidden="true">↻</span> : "Code"}</button>}
+            {editable && <TrashButton label={`Delete ${judge.name}`} title="Delete judge" onClick={() => void deleteJudges(judge)}/>}
+          </div>
         </div>}
         {!judge && <button type="submit" className="md:col-span-full md:justify-self-start">Add judge</button>}
       </fieldset>;
   }
 
   const displayedCheckIns = judges.filter(judge => drafts[judge.id]?.checked_in ?? judge.checked_in).length;
-  const missingEmail = judges.filter(judge => !judge.email?.trim());
-  const orderedJudges = [...missingEmail, ...judges.filter(judge => judge.email?.trim())];
   let assignHint = "";
   if (!hasMappedTables) assignHint = "Map tables in step 1 to enable auto-assignment.";
   else if (!displayedCheckIns) assignHint = "Check in at least one judge first.";
 
   return <section className="judge-panel">
     <div>
-    <div className="flex flex-wrap items-start justify-between gap-3 p-4">
-      <div>
+    <div className="grid gap-2 p-4 md:px-4 md:py-3">
+      <div className="flex flex-wrap items-baseline gap-x-4 gap-y-0.5">
         <h2>Judges &amp; check-in</h2>
-        <p className="tabular-nums">{loading ? "Loading judge roster…" : `${displayedCheckIns} of ${judges.length} checked in · ${missingEmail.length} missing email`}</p>
-        {editable && <p className="min-h-5 text-xs" role="status">
+        <p className="tabular-nums">{loading ? "Loading judge roster…" : `${displayedCheckIns} of ${judges.length} checked in`}</p>
+        <p>Event ID <strong className="font-mono">{eventId}</strong></p>
+        {editable && <p className="sr-only" role="status">
           {pending > 0 ? "Saving changes…" : !loading && "Edits save automatically"}
         </p>}
       </div>
-      {editable && <div className="grid w-full gap-1 sm:w-auto">
-        <div className="flex flex-wrap gap-2">
-          <button type="button" disabled={busy || loading || displayedCheckIns === judges.length}
-            onClick={() => void checkInAll()}>Check in all</button>
-          <button type="button" disabled={busy || loading || !!assignHint}
-            aria-describedby="assign-building-hint"
-            onClick={() => void assignBuildings()}>Auto-assign buildings</button>
-          <button type="button" disabled={busy || loading} onClick={() => setAdding(value => !value)}>
-            {adding ? "Cancel new judge" : "+ Add judge"}
-          </button>
-          <button type="button" disabled={busy || loading} onClick={() => {
-            setImportError("");
-            importDialog.current?.showModal();
-          }}>Import judge CSV</button>
-          <button type="button" className="border-red-200! text-red-700 hover:bg-red-50"
-            disabled={busy || loading || !judges.length} onClick={() => void deleteJudges()}>Delete all judges</button>
+      {(editable || canIssueCodes) && <div className="grid gap-1">
+        <div className="judge-toolbar flex flex-wrap gap-1.5">
+          {canIssueCodes && <button type="button" disabled={busy || loading || !judges.length}
+            onClick={() => void generateCodes()}>Generate personal codes</button>}
+          {canIssueCodes && <button type="button" disabled={busy || loading || !judges.some(judge => judge.personal_code)}
+            onClick={() => void exportCodes()}>Download codes CSV</button>}
+          {editable && <>
+            <button type="button" disabled={busy || loading || displayedCheckIns === judges.length}
+              onClick={() => void checkInAll()}>Check in all</button>
+            <button type="button" disabled={busy || loading || !!assignHint}
+              aria-describedby={!loading && assignHint ? "assign-building-hint" : undefined}
+              onClick={() => void assignBuildings()}>Auto-assign buildings</button>
+            <button type="button" disabled={busy || loading} onClick={() => setAdding(value => !value)}>
+              {adding ? "Cancel new judge" : "+ Add judge"}
+            </button>
+            <button type="button" disabled={busy || loading} onClick={() => {
+              setImportError("");
+              importDialog.current?.showModal();
+            }}>Import judge CSV</button>
+            <button type="button" className="border-red-200! text-red-700 hover:bg-red-50"
+              disabled={busy || loading || !judges.length} onClick={() => void deleteJudges()}>Delete all judges</button>
+          </>}
         </div>
-        {!loading && <p id="assign-building-hint">{assignHint || "Uses the table map from step 1."}</p>}
+        {editable && !loading && assignHint && <p id="assign-building-hint">{assignHint}</p>}
       </div>}
     </div>
     {editable && <dialog ref={importDialog} aria-labelledby="judge-import-title" onCancel={event => {
@@ -279,18 +383,33 @@ export default function Judges({ base, buildings, hasMappedTables, editable }: P
           onClick={() => importDialog.current?.close()}>Close</button>
       </div>
     </dialog>}
-    {error && <p role="alert" className="px-4 pb-4 text-red-800">{error}</p>}
-    {notice && <p role="status" className="px-4 pb-4 text-green-800">{notice}</p>}
+    {canIssueCodes && <dialog ref={codeDialog} aria-labelledby="judge-code-title"
+      onCancel={event => { if (busy) event.preventDefault(); }}
+      onClose={() => { setCodeJudge(undefined); setCodeError(""); }}>
+      <div className="grid gap-3">
+        <h2 id="judge-code-title">{codeJudge?.name} · Judge access</h2>
+        <p>Issuing a code signs this judge out on any previous device and replaces any unused code.</p>
+        {codeError && <p role="alert" className="text-red-800!">{codeError}</p>}
+        <div className="flex justify-end gap-2">
+          <button type="button" disabled={busy} onClick={() => codeDialog.current?.close()}>Close</button>
+          <button type="button" className="primary" disabled={busy || !codeJudge}
+            onClick={() => void issueCode()}>{busy ? "Issuing…" : "Issue personal code"}</button>
+        </div>
+      </div>
+    </dialog>}
+    {error && <p role="alert" className="px-4 pb-2 text-red-800">{error}</p>}
+    {notice && <p role="status" className="px-4 pb-2 text-green-800">{notice}</p>}
     {!loading && !judges.length && !adding && <p className="border-t border-slate-200 p-4">No judges added yet.</p>}
     </div>
-    {(judges.length > 0 || adding) && <>
-      <div className={columns + " judge-roster-heading hidden bg-slate-50 px-4 py-2 text-sm font-semibold md:grid"} aria-hidden="true">
-        <span>Name</span><span>Email</span><span>Building</span><span className="text-center">Checked in</span>
-      </div>
+    {(judges.length > 0 || adding) &&
       <div className="judge-roster" role="region" aria-label="Judge roster" tabIndex={0}>
+        <div className={columns + " sticky top-0 z-10 hidden border-y border-slate-200 bg-slate-50 px-4 py-1.5 text-sm font-semibold md:grid"} aria-hidden="true">
+          <span>Name</span><span>Email</span><span>Building</span><span className="whitespace-nowrap text-center">Checked in</span>
+          {canIssueCodes && <span>Personal code</span>}
+        </div>
         {adding && <form onSubmit={event => void addJudge(event)}>{judgeFields()}</form>}
-        {orderedJudges.map(judge => <div key={judge.id}>{judgeFields(judge)}</div>)}
+        {judges.map(judge => <div key={judge.id}>{judgeFields(judge)}</div>)}
       </div>
-    </>}
+    }
   </section>;
 }

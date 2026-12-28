@@ -1,5 +1,5 @@
 export type Named = { id: string; name: string };
-export type JudgingEvent = Named & { status: string };
+export type JudgingEvent = Named & { status: string; join_code: string };
 export type Room = Named & { building_id: string };
 export type Team = {
   id: string;
@@ -14,18 +14,28 @@ export type Team = {
   building_id: string | null;
 };
 
-export async function api<T>(path: string, data?: object, method?: "DELETE" | "PATCH"): Promise<T> {
-  const response = await fetch("/api/events" + path, data ? {
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
+}
+
+export async function request<T>(path: string, data?: object, method?: "DELETE" | "PATCH"): Promise<T> {
+  const response = await fetch(path, data ? {
     method: method ?? "POST",
     headers: data instanceof FormData ? undefined : { "Content-Type": "application/json" },
     body: data instanceof FormData ? data : JSON.stringify(data),
   } : { method, cache: "no-store" });
   if (!response.ok) {
     const { detail } = await response.json().catch(() => ({}));
-    throw new Error(typeof detail === "string" ? detail :
-      detail?.[0]?.msg ?? "Cannot reach the judging API. Check that FastAPI is running on port 8000.");
+    throw new ApiError(typeof detail === "string" ? detail :
+      detail?.[0]?.msg ?? "Cannot reach the judging API. Check that FastAPI is running on port 8000.", response.status);
   }
   return response.json();
+}
+
+export function api<T>(path: string, data?: object, method?: "DELETE" | "PATCH"): Promise<T> {
+  return request<T>("/api/events" + path, data, method);
 }
 
 export type TableLocation = { room_id: string; table_number: number };

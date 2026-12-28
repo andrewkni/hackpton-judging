@@ -78,7 +78,7 @@ Keep the judge workflow single-column with large controls. Keep organizer action
 - [ ] Pin compatible dependencies and run GitHub Actions checks for pytest, PostgreSQL races, GoogleTest, native packaging and Playwright. Repeat concurrency checks under realistic load.
 - [ ] Simulate 30/6, 100/20, 200/40 and 330/67 teams/judges across one or more buildings with uneven staffing, absences, varied speeds and departures. Report coverage, overages, conflicts, repeats, waiting, similarity, spread and runtime. Require zero duplicate reservations, repeats and over-cap evaluations. Report shortfalls honestly.
 - [ ] Run Playwright from event creation through invitation, absence, submission, organizer intervention and export. Rehearse on phones with concurrent judges. Verify accessibility, retries and database recovery.
-- [ ] Build the production Docker image, stage the frontend on Vercel and backend over HTTPS with Supabase. Document local startup, migrations, APIs, secrets, deployment, backup, rollback and event-day recovery. Run a mock event before production.
+- [ ] Build the production Docker image, stage the frontend and backend over HTTPS. Document local startup, migrations, APIs, secrets, deployment, backup, rollback and event-day recovery. Run a mock event before production.
 
 ## Transaction rules
 

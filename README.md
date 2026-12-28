@@ -6,7 +6,7 @@ A web platform for assigning projects to judges, collecting rankings, and tracki
 
 ## Local event setup API
 
-Use synthetic data on localhost until authentication is implemented. From the project root with Docker running and Python 3.13 installed, run
+From the project root with Docker running and Python 3.13 installed, run
 
 ```sh
 docker compose up -d --wait db
@@ -19,7 +19,7 @@ alembic upgrade head
 fastapi dev main.py
 ```
 
-In [Swagger UI](http://127.0.0.1:8000/docs), create an event, building and room, then POST an array of table numbers to the room’s tables endpoint before registering teams. Use each returned ID in the next request. Run `python -m pytest -q` from the activated backend environment with PostgreSQL running.
+Create the owner account before accessing setup. Run `python -m pytest -q` from the activated backend environment with PostgreSQL running.
 
 ## Organizer frontend
 
@@ -31,12 +31,28 @@ npm ci
 npm run dev
 ```
 
-Open [event setup](http://127.0.0.1:3000/admin/setup). Next.js forwards /api requests to FastAPI. Use synthetic data until sign-in is available.
+Open [event setup](http://127.0.0.1:3000/admin/setup). Next.js forwards /api requests to FastAPI.
 
 ## Devpost import
 
-On **Venues & tables**, add buildings and rooms. Save each room’s table numbers as ranges or lists such as `1-20, 25, 30-35`. During setup, **Move tables** relocates tables and their assigned projects together. On **Teams & Devpost**, choose **Import Devpost CSV**. Teams receive permanent event-specific IDs. **Delete table assignments** clears placements for this event while keeping IDs, project data and the venue map. New submissions remain unassigned until you select **Assign table numbers**. Automatic assignment requires all teams to be unassigned and lets you enter overrides before previewing and saving. Remaining projects fill free tables in submission URL order. Edit table numbers in the roster and save together to swap locations. Clear a cell to unassign a team. Try the [sample CSV](docs/examples/devpost.csv) in a test event. Review column mapping and project matches before confirming the import. The preview makes no writes. Use UTF-8 CSV up to 30 MB, 20,000 rows and 1,000 projects.
+On **Venues & tables**, add buildings and rooms. Save each room’s table numbers as ranges or lists such as `1-20, 25, 30-35`. During setup, **Move tables** relocates tables and their assigned projects together. On **Teams & Devpost**, choose **Import Devpost CSV**. Teams receive event-specific IDs. **Delete table assignments** clears placements for this event while keeping IDs, project data and the venue map. New submissions remain unassigned until you select **Assign table numbers**. Automatic assignment requires all teams to be unassigned and lets you enter overrides before previewing and saving. Remaining projects fill free tables in submission URL order. Edit table numbers in the roster and save together to swap locations. Clear a cell to unassign a team. Try the [sample CSV](docs/examples/devpost.csv) in a test event. Review the column mapping and project preview before importing. The preview makes no writes. Use UTF-8 CSV up to 30 MB, 20,000 rows and 1,000 projects.
 
 Rows sharing a submission URL form one project with one main track and any number of sponsor entries from Opt-In Prize. Keep Opt In separate. With Project Status mapped, nonempty statuses other than Submitted and its parenthesized variants are skipped. Fix conflicting tracks in the file before retrying.
 
-Existing links keep their location. Review similar names manually and link any renamed projects to the correct team. Confirming updates the project title, main track and nonempty description and adds sponsor entries. It does not remove earlier sponsor entries or projects missing from the file. Import is available during setup only.
+A successful import replaces the current event’s project roster, sponsor entries, and table assignments. The venue map stays in place. Import is available during setup only.
+
+## Organizer account
+
+From the activated backend environment, run `alembic upgrade head`, then `python create_owner.py`. Enter your email, an optional username, and a password. Sign in on `/admin/setup` with your username or email and password. To reset the password, rerun the command with the same email. This signs out the owner's existing sessions.
+
+Set `APP_ORIGIN` in `backend/.env` to the exact browser address. Use HTTPS when the app is shared outside localhost.
+
+### Judge check-in and practice round
+
+1. Open **Judges & check-in** and select **Generate personal codes** to fill the **Personal code** column. Active codes stay visible after refresh. Download the judge names and codes as a CSV when needed. Give each judge their own code at check-in. Use **Code** beside a judge to issue an individual replacement.
+2. Share the event ID at the judging meeting. Judges enter it with their personal code on `/judge` after check-in. They can use the same code to sign in again while the event is open. Each sign-in replaces the judge's previous session. Unchecking a judge signs them out and blocks sign-in until they check in again. Issuing a replacement invalidates the old code.
+3. Assign buildings and open **Practice round**. Signed-in judges can wait on the portal and will see the practice batch when it becomes available. Practice scores remain separate from live judging. Live judging is not implemented yet.
+
+Sign in as the organizer to issue judge codes. Set `APP_ORIGIN` to the shared HTTPS frontend address before the meeting. Local loopback addresses only work on the machine running the app.
+
+For a fresh installation, generate a key with `python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'`. Keep it in `JUDGE_CODE_ENCRYPTION_KEY` in `backend/.env` or the deployment secret store, then restart FastAPI. Use the same key across restarts.

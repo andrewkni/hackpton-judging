@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import Judges from "./Judges";
+import PracticeRound from "./PracticeRound";
 import Roster from "./Roster";
 import MoveTables from "./MoveTables";
 import RoomTables from "./RoomTables";
@@ -15,12 +16,14 @@ const steps = [
   { path: "", title: "Venues & tables" },
   { path: "/judges", title: "Judges & check-in" },
   { path: "/teams", title: "Teams & Devpost" },
-  { path: "/practice", title: "Practice round", pending: "Sample batches will be available here once the judging workflow is built." },
+  { path: "/practice", title: "Practice round" },
   { path: "/live", title: "Begin judging", pending: "This step will start live judging and show the organizer dashboard." },
   { path: "/finalists", title: "Finalist selection", pending: "Top teams by main track will appear here after judging." },
 ];
 
-export default function Setup({ pathname }: { pathname: string }) {
+export default function Setup({ pathname, signOut }: {
+  pathname: string; signOut: () => void;
+}) {
   const setupPath = "/admin/setup";
   const step = steps.find(item => setupPath + item.path === pathname) ?? steps[0];
   const [tables, setTables] = useState<TableLocation[]>([]);
@@ -127,7 +130,7 @@ export default function Setup({ pathname }: { pathname: string }) {
       <div className="flex items-center gap-2 text-xl font-bold tracking-tight">
         <img src="/images/hackprinceton-logo.png" width="40" height="40" alt="HackPrinceton logo" className="h-10 w-10 shrink-0 object-contain"/>HackPrinceton Judging
       </div>
-      <small>Organizer</small>
+      <button type="button" onClick={signOut}>Sign out</button>
     </div></header>
     <main className={`setup-workspace wrap relative z-10 py-7 ${step.path === "/judges" ? "judge-workspace" : ""}`}>
       <div className="setup-heading mb-7 flex flex-wrap items-end justify-between gap-4 border-b border-slate-200 pb-5">
@@ -172,7 +175,10 @@ export default function Setup({ pathname }: { pathname: string }) {
         </section> : <>
           {!editable && <p className="mb-4">This event is {current.status}. Setup is read-only.</p>}
           {step.pending ? <section className="p-5"><h2>{step.title}</h2><p>{step.pending}</p></section> :
-          step.path === "/judges" ? <Judges key={selected} base={base} buildings={buildings} hasMappedTables={tables.length > 0} editable={editable}/> :
+          step.path === "/practice" ? <PracticeRound key={selected} base={base} buildings={buildings}/> :
+          step.path === "/judges" ? <Judges key={selected} base={base} eventId={current.join_code}
+            buildings={buildings} hasMappedTables={tables.length > 0} editable={editable}
+            canIssueCodes={current.status !== "closed"}/> :
           step.path === "" ? <>
             <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
               <div><h2>Table map</h2>

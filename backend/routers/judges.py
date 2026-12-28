@@ -1,10 +1,11 @@
 import csv
 import io
+from datetime import datetime, timezone
 from random import shuffle
 from uuid import UUID
 from typing_extensions import TypedDict
 
-from fastapi import APIRouter, Depends, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, UploadFile
 from pydantic import BaseModel, EmailStr, ValidationError, field_validator
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
@@ -13,6 +14,7 @@ from database import get_session
 from models.judge import Judge
 from models.venue import Building, Room, VenueTable
 from routers.venues import require_event
+from routers.judge_access import code_cipher, readable_code, revoke_judge_session, secure_transport
 from schemas.venue import Name
 
 router = APIRouter(prefix="/api/events/{event_id}/judges", tags=["Judges"])
@@ -70,6 +72,10 @@ class JudgeResponse(JudgeInput):
     id: UUID
 
 
+class JudgeRosterEntry(JudgeResponse):
+    personal_code: str | None = None
+
+
 class JudgeChanges(TypedDict, total=False):
     name: Name
     email: str | None
@@ -99,13 +105,27 @@ def save_details(session: Session, judge: Judge, data: JudgeInput):
     judge.name = data.name
     judge.email = data.email
     judge.building_id = data.building_id
+    if judge.checked_in and not data.checked_in:
+        revoke_judge_session(judge)
     judge.checked_in = data.checked_in
 
 
-@router.get("", response_model=list[JudgeResponse])
-def get_judges(event_id: UUID, session: Session = Depends(get_session)):
-    require_event(session, event_id)
-    return list_roster(session, event_id)
+@router.get("", response_model=list[JudgeRosterEntry])
+def get_judges(event_id: UUID, request: Request, response: Response,
+               session: Session = Depends(get_session)):
+    event = require_event(session, event_id)
+    response.headers["Cache-Control"] = "no-store"
+    roster = list_roster(session, event_id)
+    entries = [JudgeRosterEntry.model_validate(judge, from_attributes=True) for judge in roster]
+    if event.status == "closed":
+        return entries
+    cipher = code_cipher()
+    if cipher is not None and any(judge.encrypted_code for judge in roster):
+        secure_transport(request)
+        now = datetime.now(timezone.utc)
+        for entry, judge in zip(entries, roster):
+            entry.personal_code = readable_code(judge, cipher, now)
+    return entries
 
 
 @router.delete("")

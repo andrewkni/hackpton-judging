@@ -2,7 +2,7 @@ from alembic import context
 
 from database import engine
 from models import Base
-from models import judge, team, venue  # Register tables in Base.metadata.
+from models import judge, organizer, practice, team, venue  # Register tables in Base.metadata.
 
 
 if context.is_offline_mode():

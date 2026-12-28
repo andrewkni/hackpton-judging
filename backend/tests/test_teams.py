@@ -1,28 +1,28 @@
+from contextlib import contextmanager
+
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy.orm import Session
 
-from database import engine, get_session
+from database import get_session
 from main import app
+from models.organizer import Organizer
+from organizer_security import password_hash
 
-client = TestClient(app)
+client = TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 50000))
 
 
 @pytest.fixture(autouse=True)
-def isolate_requests():
-    with engine.connect() as connection:
-        transaction = connection.begin()
-
-        def test_session():
-            with Session(bind=connection, join_transaction_mode="create_savepoint") as session:
-                yield session
-
-        app.dependency_overrides[get_session] = test_session
-        try:
-            yield
-        finally:
-            del app.dependency_overrides[get_session]
-            transaction.rollback()
+def sign_in_for_setup(isolate_requests):
+    with contextmanager(app.dependency_overrides[get_session])() as session:
+        with session.begin():
+            session.add(Organizer(email="owner@example.com", is_owner=True,
+                                  password_hash=password_hash("setup test passphrase")))
+    response = client.post("/api/organizer-accounts/login", json={
+        "email": "owner@example.com", "password": "setup test passphrase",
+    })
+    assert response.is_success, response.text
+    yield
+    client.cookies.clear()
 
 
 def create(path, **data):

@@ -2,7 +2,7 @@
 
 1. **Application setup** — Connect the Next.js frontend to a FastAPI backend that validates requests and returns responses.
 2. **Database integration** — Store events, venues, teams, and judges in PostgreSQL. Manage schema changes with Alembic.
-3. **Authentication and permissions** — Use Supabase Auth for sign-in and control what judges and organizers can access within each event.
+3. **Authentication and permissions** — Provision the organizer in the terminal and use personal codes for judges. Scope each session to the events it can access.
 4. **Project assignments** — Generate five-team batches in Python, prioritize teams with fewer reviews, and prevent overlapping reservations.
 5. **Judging workflow** — Let judges record visits and submit rankings on mobile. Give organizers access to the same workflow. Verify concurrent judging against real PostgreSQL before proceeding.
 6. **Assignment optimization** — Implement the search algorithm in C++ and compare its correctness and performance with the Python version.

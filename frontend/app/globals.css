@@ -34,6 +34,21 @@ input.table-cell-input[aria-invalid="true"] { border-color: #c62c32; color: #991
 
 html:has(.setup-workspace) { scrollbar-gutter: stable; }
 
+.judge-roster {
+  max-height: 70dvh;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  background: white;
+}
+
+@media (min-width: 48rem) {
+  .judge-toolbar button { min-height: 34px; padding: 4px 9px; font-size: 13px; }
+  .judge-row { padding-block: 4px; }
+  .judge-row :is(input:not([type="checkbox"]), select) { min-height: 34px; padding: 5px 8px; font-size: 14px; }
+  .judge-row label:has(input[type="checkbox"]) { min-height: 34px; }
+  .judge-row :is(.judge-code-action, button.trash) { min-width: 28px; min-height: 32px; padding: 3px 5px; }
+}
+
 @media (min-width: 64rem) and (min-height: 44rem) {
   html:has(.setup-workspace) { overflow: hidden; scrollbar-gutter: auto; }
 
@@ -50,20 +65,14 @@ html:has(.setup-workspace) { scrollbar-gutter: stable; }
   .setup-workspace aside { position: static; max-height: 100%; overflow-y: auto; }
   .setup-content { min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; scrollbar-gutter: stable; }
   .judge-workspace .setup-content { display: flex; flex-direction: column; }
-  .judge-panel { display: flex; flex-direction: column; min-height: 0; flex: 1; overflow: visible; }
+  .judge-workspace .setup-content:has(.judge-panel) { overflow: clip; scrollbar-gutter: auto; }
+  .judge-panel { display: flex; flex-direction: column; min-height: 0; flex: 1; }
   .judge-panel > :first-child { flex: none; }
   .judge-roster {
     flex: 1;
     min-height: 0;
-    overflow-y: auto;
+    max-height: none;
     overscroll-behavior-y: contain;
-    scrollbar-gutter: stable;
     contain: paint;
-    background: white;
-    border-radius: 0 0 13px 13px;
   }
-  .judge-roster-heading { flex: none; overflow: hidden; scrollbar-gutter: stable; }
-  .judge-row { padding-block: 5px; }
-  .judge-row :is(input:not([type="checkbox"]), select) { min-height: 34px; padding: 5px 9px; font-size: 14px; }
-  .judge-row label:has(input[type="checkbox"]) { min-height: 34px; }
 }
