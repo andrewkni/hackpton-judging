@@ -51,6 +51,21 @@ From the activated backend environment, run `alembic upgrade head`, then `python
 
 Set `APP_ORIGIN` in `backend/.env` to the exact browser address. Use HTTPS when the app is shared outside localhost.
 
+### Render staging
+
+The root `render.yaml` defines a free staging frontend, API and PostgreSQL database in Oregon. In Render, create a **New Blueprint Instance**, connect this repository and the branch you want to deploy, then apply the Blueprint. Render asks for `JUDGE_CODE_ENCRYPTION_KEY`; generate one locally with:
+
+```sh
+cd backend
+python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'
+```
+
+Keep that value in Render only. The API runs Alembic migrations at startup and receives the database's internal connection URL. The frontend and API URLs are wired into `API_ORIGIN` and `APP_ORIGIN` automatically.
+
+After the services are ready, copy the database's **External Database URL** from Render. In a local terminal, temporarily set `DATABASE_URL` to that URL and run `python create_owner.py` from `backend` to create the staging organizer account. Then unset `DATABASE_URL`. Do not put the external URL in Git or use the staging database for live event data.
+
+This free setup is for short-lived development review: web services sleep when idle and the free Postgres database expires after 30 days. Upgrade the services and database in Render if the staging data needs to persist.
+
 ### Judge check-in and practice round
 
 1. Open **Judges & check-in** and select **Generate personal codes** to fill the **Personal code** column. Active codes stay visible after refresh. Download the judge names and codes as a CSV when needed. Give each judge their own code at check-in. Use **Code** beside a judge to issue an individual replacement.
