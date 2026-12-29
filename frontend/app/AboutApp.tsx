@@ -57,6 +57,7 @@ export default function AboutApp() {
         <footer className="border-t border-slate-200 pt-4">
           <strong>Andrew Ni</strong>
           <p>Princeton COS ’29 · <a href="https://www.linkedin.com/in/andrew-ni-9aa199321/" target="_blank" rel="noreferrer">LinkedIn</a></p>
+          <small className="mt-4 block text-xs!">Thanks to <a href="https://github.com/Kevin-Liu-01/Podium" target="_blank" rel="noreferrer">Podium</a> for the priority framework and the HackPrinceton team for designing the judging process.</small>
         </footer>
       </article>
     </dialog>
