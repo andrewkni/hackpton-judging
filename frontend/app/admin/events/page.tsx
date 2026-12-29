@@ -77,7 +77,7 @@ export default function Events() {
     }
   }
 
-  return <main className="wrap relative z-10 py-7">
+  return <main className="admin-page wrap relative z-10 py-7">
     <div className="mb-5 flex items-center justify-between gap-3">
       <h1>Events</h1>
       <button className="primary" disabled={busy || !events} onClick={() => promptFor()}>+ New event</button>
@@ -91,17 +91,24 @@ export default function Events() {
       return <section key={String(archived)} className="mb-5">
         <h2 className="bg-slate-50 px-5 py-3">{archived ? "Archived" : "Your events"} ({list.length})</h2>
         {!list.length && <p className="p-5">{events.length ? "All events are archived." : "Create your first event to start setting up judging."}</p>}
-        {list.map(event => <div key={event.id} className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 px-5 py-4">
+        {list.map(event => <div key={event.id} className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 px-5 py-3">
           <div className="min-w-0 wrap-anywhere">
             <h3 className="font-bold">{event.name}</h3>
-            <p><span className="capitalize">{event.status}</span> · Event ID <strong className="font-mono">{event.join_code}</strong></p>
+            <p className="mt-1"><span className={event.status === "live" ? "event-status-live font-bold uppercase tracking-wide" : event.status === "closed" ? "event-status-closed font-semibold" : ""}>
+              {event.status === "live" ? "LIVE" : event.status === "closed" ? "Concluded" : "In Progress"}
+            </span></p>
           </div>
-          <div className="flex flex-wrap gap-2">
-            {!archived && <button disabled={busy} onClick={() => openEvent(event.id)}>Open</button>}
-            {event.status === "live" ? <p className="self-center">End judging to archive or delete.</p> : <>
-              <button disabled={busy} onClick={() => void toggleArchive(event)}>{archived ? "Restore" : "Archive"}</button>
-              <button disabled={busy} className="border-red-200! text-red-700 hover:bg-red-50" onClick={() => promptFor(event)}>Delete</button>
-            </>}
+          <div className="flex min-w-0 flex-col items-end gap-1">
+            <p className="text-sm text-slate-600">Event ID <strong className="font-mono">{event.join_code}</strong></p>
+            <div className="flex flex-wrap justify-end gap-2">
+              {!archived && <button disabled={busy} onClick={() => openEvent(event.id)}>Open</button>}
+              <span title={event.status === "live" ? "End judging first" : undefined} className={event.status === "live" ? "inline-flex cursor-help" : undefined}>
+                <button disabled={busy || event.status === "live"} onClick={() => void toggleArchive(event)}>{archived ? "Restore" : "Archive"}</button>
+              </span>
+              <span title={event.status === "live" ? "End judging first" : undefined} className={event.status === "live" ? "inline-flex cursor-help" : undefined}>
+                <button disabled={busy || event.status === "live"} className="border-red-200! text-red-700 hover:bg-red-50" onClick={() => promptFor(event)}>Delete</button>
+              </span>
+            </div>
           </div>
         </div>)}
       </section>;

@@ -63,7 +63,7 @@ For a fresh installation, generate a key with `python -c 'from cryptography.fern
 
 ### Live judging
 
-Close practice, resolve the checklist in **Begin judging**, and select **Start live judging**. Judges request full batches of eligible teams in their building, displayed in table order.
+Close practice, resolve the checklist in **Live judging**, and select **Start live judging**. Judges request full batches of eligible teams in their building, displayed in table order.
 
 Use the **Judges** and **Teams** views to monitor progress and pause or resume assignments. Pausing preserves existing work. **Abandon batch** releases the remaining reservations, discards that batch's pending reviews, and pauses the judge.
 

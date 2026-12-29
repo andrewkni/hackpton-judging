@@ -337,7 +337,7 @@ export default function Judges({ base, eventId, buildings, hasMappedTables, edit
       <div className="flex flex-wrap items-baseline gap-x-4 gap-y-0.5">
         <h2>Judges &amp; check-in</h2>
         <p className="tabular-nums">{loading ? "Loading judge roster…" : `${displayedCheckIns} of ${judges.length} checked in`}</p>
-        <p>Event ID <strong className="font-mono">{eventId}</strong></p>
+        <p className="ml-auto">Event ID <strong className="font-mono">{eventId}</strong></p>
         {editable && <p className="sr-only" role="status">
           {pending > 0 ? "Saving changes…" : !loading && "Edits save automatically"}
         </p>}

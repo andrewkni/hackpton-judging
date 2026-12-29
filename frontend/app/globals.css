@@ -8,6 +8,8 @@ section { overflow: hidden; }
 h1 { font-size: clamp(30px,4vw,38px); font-weight: 650; letter-spacing: -.03em; }
 h2 { font-size: 19px; font-weight: 650; letter-spacing: -.025em; }
 p, small { color: #59667a; font-size: 14px; }
+.event-status-live { color: #b91c1c; }
+.event-status-closed { color: #15803d; }
 button, input, select, textarea { border: 1px solid #ced5df; border-radius: 8px; padding: 10px 14px; background: white; min-height: 44px; max-width: 100%; }
 button { cursor: pointer; font-size: 14px; font-weight: 600; }
 button:hover { border-color: #ec7021; }
@@ -46,8 +48,12 @@ html:has(.setup-workspace) { scrollbar-gutter: stable; }
   animation: setup-step-enter 180ms ease-out both;
 }
 
+.admin-page {
+  animation: setup-step-enter 180ms ease-out both;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .setup-content { animation: none; }
+  .setup-content, .admin-page { animation: none; }
 }
 
 .judge-roster {

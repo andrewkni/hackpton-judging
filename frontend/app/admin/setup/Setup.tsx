@@ -22,7 +22,7 @@ const steps = [
   { path: "/judges", title: "Judges & check-in" },
   { path: "/teams", title: "Teams & Devpost" },
   { path: "/practice", title: "Practice round" },
-  { path: "/live", title: "Begin judging" },
+  { path: "/live", title: "Live judging" },
   { path: "/finalists", title: "Finalist selection" },
 ];
 
@@ -34,6 +34,7 @@ export default function Setup({ pathname }: {
   const [tables, setTables] = useState<TableLocation[]>([]);
   const [events, setEvents] = useState<JudgingEvent[]>([]);
   const [selected, setSelected] = useState("");
+  const [pendingEvent, setPendingEvent] = useState("");
   const [buildings, setBuildings] = useState<Named[]>([]);
   const [rooms, setRooms] = useState<Room[]>([]);
   const [teams, setTeams] = useState<Team[]>([]);
@@ -64,6 +65,7 @@ export default function Setup({ pathname }: {
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
+  const loadVersion = useRef(0);
   const current = events.find(e => e.id === selected);
   const editable = current?.status === "setup";
   const live = current?.status === "live";
@@ -77,18 +79,27 @@ export default function Setup({ pathname }: {
   ].filter(Boolean))).sort();
   const base = "/" + selected;
 
-  async function load(id?: string) {
+  async function load(id?: string, refreshEvents = false) {
+    const version = ++loadVersion.current;
     setLoading(true);
     setError("");
 
     try {
-      const list = await api<JudgingEvent[]>("");
+      const list = refreshEvents || !events.length ? await api<JudgingEvent[]>("") : events;
+      if (version !== loadVersion.current) return;
       const preferred = id || localStorage.getItem("event");
       const event = list.find(e => e.id === preferred) ?? list[0];
-      setEvents(list);
-      setSelected(event?.id ?? "");
-      if (!event) return;
-      localStorage.setItem("event", event.id);
+      if (!event) {
+        if (version === loadVersion.current) {
+          setEvents(list);
+          setSelected("");
+          setBuildings([]);
+          setRooms([]);
+          setTeams([]);
+          setTables([]);
+        }
+        return;
+      }
       const prefix = "/" + event.id;
       const [venues, locations, roster, map] = await Promise.all([
         api<Named[]>(prefix + "/buildings"),
@@ -96,14 +107,22 @@ export default function Setup({ pathname }: {
         api<Team[]>(prefix + "/teams"),
         api<TableLocation[]>(prefix + "/tables"),
       ]);
+      if (version !== loadVersion.current) return;
+      if (refreshEvents || !events.length) setEvents(list);
+      setSelected(event.id);
+      setPendingEvent("");
+      localStorage.setItem("event", event.id);
       setBuildings(venues);
       setRooms(locations);
       setTeams(roster);
       setTables(map);
     } catch (err) {
-      setError((err as Error).message);
+      if (version === loadVersion.current) {
+        setError((err as Error).message);
+        setPendingEvent("");
+      }
     } finally {
-      setLoading(false);
+      if (version === loadVersion.current) setLoading(false);
     }
   }
 
@@ -156,7 +175,7 @@ export default function Setup({ pathname }: {
       }
       dialog.current?.close();
       setNotice({event:"Event created", building:"Building added", room:"Room added", team:"Team registered"}[action]);
-      await load(id);
+      await load(id, action === "event");
     } catch (err) {
       setFormError((err as Error).message);
     } finally {
@@ -172,15 +191,25 @@ export default function Setup({ pathname }: {
     <main className={`setup-workspace wrap relative z-10 py-7 ${step.path === "/judges" ? "judge-workspace" : ""}`}>
       <div className="setup-heading mb-7 flex flex-wrap items-end justify-between gap-4 border-b border-slate-200 pb-5">
         <div className="min-w-0 wrap-anywhere"><p className="mb-1 text-xs font-semibold uppercase tracking-wider text-slate-500">Organizer workspace</p>
-          <h1>{loading ? <span aria-hidden="true" className="inline-block h-10 w-52 animate-pulse rounded bg-slate-200 align-middle"/> : current?.name ?? "Event setup"}</h1>
-          {loading ? <span aria-hidden="true" className="mt-2 inline-block h-4 w-36 animate-pulse rounded bg-slate-100"/> : current && <p className="mt-1">Event setup <span className="mx-1">·</span><span className="capitalize">{current.status}</span></p>}</div>
+          <h1>{current?.name ?? (loading ? <span aria-hidden="true" className="inline-block h-10 w-52 animate-pulse rounded bg-slate-200 align-middle"/> : "Event setup")}</h1>
+          {current && <p className={`mt-1 text-sm ${current.status === "live" ? "event-status-live font-bold uppercase tracking-wide" : current.status === "closed" ? "event-status-closed font-semibold" : "text-slate-600"}`}>
+            {current.status === "live" ? "LIVE" : current.status === "closed" ? "Concluded" : "In Progress"}
+          </p>}
+        </div>
         {!!events.length && <div className="flex max-w-full flex-wrap gap-2">
-          <select className="sm:max-w-64!" aria-label="Current event" value={selected} disabled={loading}
-            onChange={e => { setNotice(""); void load(e.target.value); }}>
+          <select className="sm:max-w-64! transition-colors" aria-label="Current event" value={pendingEvent || selected}
+            onChange={e => {
+              const id = e.target.value;
+              if (id === selected) return;
+              setPendingEvent(id);
+              setNotice("");
+              void load(id);
+            }}>
             {events.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
           </select>
-          {current && <ExportSpreadsheet key={current.id} eventId={current.id} disabled={loading} />}
+          {current && <ExportSpreadsheet key={current.id} eventId={current.id} disabled={!selected} />}
           <button onClick={() => open("event")}>+ New event</button>
+          {loading && current && <span role="status" className="self-center text-sm text-slate-500">Loading event…</span>}
         </div>}
       </div>
       <div className="setup-columns grid gap-6 lg:grid-cols-[230px_minmax(0,1fr)] lg:gap-8">
@@ -204,8 +233,9 @@ export default function Setup({ pathname }: {
         {!loading && !!events.length && <div className="mx-3 mt-3 border-t border-slate-100 pt-3 text-xs text-slate-500">{tables.length} tables mapped <span aria-hidden="true">·</span> {teams.length} teams</div>}
         {loading && <div aria-hidden="true" className="mx-3 mt-3 grid gap-2 border-t border-slate-100 pt-3"><div className="h-3 w-28 animate-pulse rounded bg-slate-100"/><div className="h-3 w-20 animate-pulse rounded bg-slate-100"/></div>}
       </aside>
-      <div key={step.path} className="setup-content min-w-0">
-      {loading ? <div aria-label="Loading event setup" aria-busy="true" className="grid gap-4">
+      <div key={step.path} aria-busy={loading}
+        className={`setup-content min-w-0 transition-opacity duration-150 ${loading && current ? "pointer-events-none opacity-60" : "opacity-100"}`}>
+      {loading && !current ? <div aria-label="Loading event setup" aria-busy="true" className="grid gap-4">
           <div className="h-24 animate-pulse rounded-xl border border-slate-200 bg-white"/>
           <div className="h-40 animate-pulse rounded-xl border border-slate-200 bg-white"/>
           <div className="h-40 animate-pulse rounded-xl border border-slate-200 bg-white"/>

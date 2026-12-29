@@ -5,8 +5,8 @@ import { usePathname } from "next/navigation";
 import OrganizerGate from "./setup/OrganizerGate";
 
 const pages = [
-  ["/admin/events", "Events"],
-  ["/admin/how-to-use", "How to use"],
+  ["/admin/events", "My Events"],
+  ["/admin/how-to-use", "Instructions"],
   ["/admin/contact", "Contact"],
 ];
 
@@ -27,7 +27,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         <nav aria-label="Organizer" className="order-last flex w-full justify-between gap-1 text-sm font-semibold md:order-none md:ml-auto md:w-auto md:gap-3 md:pr-4">
           {pages.map(([href, title]) => <Link key={href} href={href}
             aria-current={pathname === href ? "page" : undefined}
-            className="border-b-2 border-transparent px-2 py-3 text-slate-600 hover:text-slate-950 aria-[current=page]:border-orange-500 aria-[current=page]:text-slate-950">
+            className="border-b-2 border-transparent px-2 py-3 text-slate-600 transition-colors duration-200 hover:text-slate-950 aria-[current=page]:border-orange-500 aria-[current=page]:text-slate-950">
             {title}
           </Link>)}
         </nav>
