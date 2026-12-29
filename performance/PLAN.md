@@ -67,8 +67,8 @@ successful request. Measure how long the judge waits for work independently.
 1. **Measure the current version locally.** Complete the Phase 3 comparison.
    Prioritize the 30-minute runs with 90 judges and 15 organizers at the
    start, middle, and end of judging. Repeat the opening burst separately.
-2. **Check Render staging early.** Verify the native selector and compression
-   before comparing expected load and opening bursts with local results.
+2. **Render staging checks complete.** Compare expected load and opening
+   bursts with local results using the verified native selector and Brotli.
 3. **Isolate dashboard cost.** With the same judge workload and starting data,
    compare one visible dashboard with 15 polling every five seconds. Record
    actual poll and rebuild rates, eligibility and rebuild time, CPU, database
@@ -89,14 +89,14 @@ target applies to realistic load, which still needs validation.
 
 In the 60-second late-event run, dashboard responses totaled 6.87 MB and batch
 log responses totaled 1.56 MB. Together they were 93.5% of measured response
-body bytes. These are uncompressed local response sizes, not network transfer
-measurements. Check compression on the deployed service before treating this
-as actual bandwidth use or adding incremental delivery.
+body bytes. These local sizes exclude compression. Actual transfer savings
+on staging still require encoded and decoded byte counts.
 
-The [Blueprint](../render.yaml) now builds and requires the native selector.
-Follow the [staging checks](../docs/setup.md#verify-staging-performance-settings)
-to confirm the deployed API loads it and measure browser response compression.
-Both staging results are pending.
+The second staging deploy logged `Batch selector loaded: optimizer._native`
+at API startup. Browser responses for both `dashboard` and `batch-log`
+included `Content-Encoding: br` (Brotli). Keep the current compression
+configuration. Repeat the [staging checks](../docs/setup.md#verify-staging-performance-settings)
+if the build or proxy configuration changes.
 
 ## Phase 4 — Targeted optimizations · In progress
 
@@ -137,7 +137,7 @@ Both staging results are pending.
 
 ## Phase 6 — Render validation and sizing
 
-- [ ] Verify the selector and response compression on isolated Render staging.
+- [x] Verify the selector and response compression on isolated Render staging.
 - [ ] Compare resource-limited local configurations. Take the smallest promising
   configuration to staging and confirm the native selector loads when expected.
 - [ ] Run expected load, burst, double capacity, and endurance from another

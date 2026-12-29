@@ -5,6 +5,7 @@ services:
     plan: free
     region: oregon
     rootDir: backend
+    healthCheckPath: /health
     buildCommand: >-
       python -m pip install -r requirements.txt -r optimizer/requirements.txt &&
       cmake -S optimizer -B optimizer/build -DCMAKE_BUILD_TYPE=Release -DPython_EXECUTABLE="$(python -c 'import sys; print(sys.executable)')" &&

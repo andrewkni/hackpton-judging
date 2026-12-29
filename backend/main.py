@@ -18,3 +18,15 @@ app.include_router(judge_access.organizer_router)
 if perf.ENABLED:
     from database import SessionLocal, engine
     perf.install(app, engine, SessionLocal)
+
+
+@app.get("/")
+@app.head("/", include_in_schema=False)
+async def root():
+    return {"service": "HackPrinceton Judging API"}
+
+
+@app.get("/health")
+@app.head("/health", include_in_schema=False)
+async def health():
+    return {"status": "ok"}
