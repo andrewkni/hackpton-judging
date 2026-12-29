@@ -1,14 +1,28 @@
 import Link from "next/link";
 
+const backgroundSlides = [
+  "/images/login-background/login-01.jpg",
+  "/images/login-background/login-02.jpg",
+  "/images/login-background/login-03.jpg",
+  "/images/login-background/login-04.jpg",
+  "/images/login-background/login-05.jpg",
+  "/images/login-background/login-06.jpg",
+];
+
 export default function Home() {
-  return <main className="wrap grid min-h-dvh place-items-center py-8">
-    <section className="w-full max-w-xl p-7 sm:p-10">
+  return <main className="relative isolate grid min-h-dvh place-items-center overflow-hidden py-8">
+    <div className="login-background fixed inset-0 z-0" aria-hidden="true">
+      {backgroundSlides.map((image, index) => <div key={image} className="login-background-slide absolute inset-0 bg-cover bg-center"
+        style={{ backgroundImage: `url("${image}")`, animationDelay: `${index * 6}s` }}/>) }
+      <div className="login-background-shade absolute inset-0"/>
+    </div>
+    <section className="login-card relative z-10 w-[min(92%,36rem)] p-7 sm:p-10">
       <img src="/images/hackprinceton-logo.png" width="56" height="56" alt="" className="mb-4"/>
       <h1>HackPrinceton Judging</h1>
       <p className="mt-3">Set up your hackathon, check in judges, and run judging from one workspace.</p>
       <div className="mt-6 flex flex-wrap gap-3">
-        <Link className="rounded-lg border border-slate-300 px-5 py-3 text-sm font-semibold" href="/admin/setup">Log in</Link>
-        <Link className="rounded-lg border border-slate-300 px-5 py-3 text-sm font-semibold" href="/judge">Judge sign-in</Link>
+        <Link className="primary rounded-lg px-5 py-3 text-sm font-semibold" href="/judge">Judge sign-in</Link>
+        <Link className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold" href="/admin/setup">Organizer sign-in</Link>
       </div>
     </section>
   </main>;

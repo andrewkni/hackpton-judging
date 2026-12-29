@@ -52,8 +52,30 @@ html:has(.setup-workspace) { scrollbar-gutter: stable; }
   animation: setup-step-enter 180ms ease-out both;
 }
 
+.login-background-slide {
+  animation: login-background-cycle 36s ease-in-out infinite both;
+  background-position: center 48%;
+}
+
+.login-background-shade { background: rgba(11, 18, 31, 0.58); }
+
+.login-card {
+  background: rgba(248, 247, 242, 0.94);
+  border-color: rgba(255, 255, 255, 0.55);
+  box-shadow: 0 24px 70px rgba(9, 15, 26, 0.22);
+  backdrop-filter: blur(8px);
+}
+
+@keyframes login-background-cycle {
+  0%, 100% { opacity: 0; }
+  3%, 17% { opacity: 1; }
+  20% { opacity: 0; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .setup-content, .admin-page { animation: none; }
+  .login-background-slide { animation: none; opacity: 0; }
+  .login-background-slide:first-child { opacity: 1; }
 }
 
 .judge-roster {

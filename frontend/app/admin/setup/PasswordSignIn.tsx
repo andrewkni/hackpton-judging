@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import Link from "next/link";
 import { request } from "../../../lib/api";
 
 export default function PasswordSignIn({ onSignedIn }: { onSignedIn: () => void }) {
@@ -30,5 +31,6 @@ export default function PasswordSignIn({ onSignedIn }: { onSignedIn: () => void 
       {error && <p role="alert" className="text-red-800!">{error}</p>}
       <button className="primary" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
     </form>
+    <Link className="mt-4 inline-block text-sm underline" href="/">Home</Link>
   </section>;
 }
