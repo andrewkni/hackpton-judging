@@ -195,7 +195,7 @@ export default function OrganizerJudgeView({ base, judgeId, judgeName, onClose, 
         <span className="text-lg font-bold tracking-tight">HackPrinceton Judging</span>
         <button type="button" disabled={busy || (editingNotes.current && failedNotes.current === null)}
           onClick={() => {
-            if (!editingNotes.current || window.confirm("Discard unsaved notes?")) onClose();
+            if ((!editingNotes.current && !unsavedNotes) || window.confirm("Discard unsaved notes?")) onClose();
           }}>Back to dashboard</button>
       </div>
     </header>
@@ -219,6 +219,8 @@ export default function OrganizerJudgeView({ base, judgeId, judgeName, onClose, 
         </button>}
       </JudgeWorkspace>
       <UnsavedNotes value={unsavedNotes} dismiss={() => setUnsavedNotes(undefined)}/>
+      {attempt && progress && failedNotes.current === notes && notes !== attempt.notes &&
+        <button type="button" disabled={busy} onClick={() => void save(progress, false, true)}>Retry saving notes</button>}
       {waitingForTeams && <section className="flex gap-4 rounded-2xl border border-amber-300 bg-amber-50 p-5 text-amber-950" role="status" aria-live="polite">
         <div className="flex size-11 shrink-0 items-center justify-center rounded-full bg-amber-200 text-2xl font-bold" aria-hidden="true">!</div>
         <div>

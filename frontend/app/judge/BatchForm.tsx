@@ -8,7 +8,7 @@ export type Attempt = Progress & { projects: Project[]; submitted_at: string | n
 export function UnsavedNotes({ value, dismiss }: { value?: string; dismiss: () => void }) {
   if (!value) return null;
   return <section className="space-y-2 p-4" role="alert">
-    <p>The batch changed before your notes could be saved. Copy any text you want to keep.</p>
+    <p>These notes couldn’t be saved. Copy any text you want to keep.</p>
     <textarea aria-label="Unsaved notes" className="w-full" readOnly value={value}/>
     <button type="button" onClick={dismiss}>Dismiss</button>
   </section>;

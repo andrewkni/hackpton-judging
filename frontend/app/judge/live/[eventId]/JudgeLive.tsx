@@ -197,16 +197,17 @@ export default function JudgeLive({ eventId }: { eventId: string }) {
   useEffect(() => {
     const batch = view?.attempt;
     if (!notes || !batch || notes.batchId !== batch.id || notes.value === batch.notes ||
-        busy || retry || view?.status !== "judging") return;
+        busy || retry || signedOut || view?.status !== "judging") return;
     const timer = window.setTimeout(() => {
       void save(base + "/batches/" + batch.id, {
         outcomes: batch.outcomes, ranking: batch.ranking, version: batch.version, notes: notes.value,
       }, false, true);
     }, 700);
     return () => window.clearTimeout(timer);
-  }, [base, busy, notes, retry, save, view]);
+  }, [base, busy, notes, retry, save, signedOut, view]);
 
   async function signOut() {
+    if ((retry || editingNotes || unsavedNotes) && !window.confirm("Discard unsaved changes and sign out?")) return;
     setBusy(true);
     try {
       await request("/api/judge-access/sign-out", {});
@@ -218,14 +219,16 @@ export default function JudgeLive({ eventId }: { eventId: string }) {
     }
   }
 
+  const recoveredDraft = <UnsavedNotes value={unsavedNotes} dismiss={() => setUnsavedNotes(undefined)}/>;
   if (signedOut) return <main className="wrap py-6"><section className="p-4">
     <h1>Judge portal</h1>
+    {editingNotes && <UnsavedNotes value={notes?.value} dismiss={() => setNotes(undefined)}/>}
+    {recoveredDraft}
     <p>Sign in with the event ID and your personal code.</p>
     <Link className="mt-3 inline-block underline" href="/judge">Judge sign-in</Link>
   </section></main>;
 
   const batch = view?.attempt;
-  const recoveredDraft = <UnsavedNotes value={unsavedNotes} dismiss={() => setUnsavedNotes(undefined)}/>;
   const closed = view?.status === "closed";
   const workloadComplete = view?.status === "workload_limit" && !batch;
   const buildingComplete = view?.status === "building_complete" && !batch;

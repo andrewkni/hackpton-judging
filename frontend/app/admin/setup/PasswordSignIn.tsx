@@ -35,7 +35,7 @@ export default function PasswordSignIn({ onSignedIn }: { onSignedIn: () => void 
       <h2 className="text-sm! font-semibold">Forgot your username or password?</h2>
       <p className="mt-1">Only the app owner can create the organizer account or reset its password.</p>
       <a className="mt-2 inline-block font-semibold underline underline-offset-4 hover:text-orange-800"
-        href="https://github.com/andrewkni/hackpton-judging#organizer-account" target="_blank" rel="noreferrer">
+        href="https://github.com/andrewkni/hackpton-judging/blob/main/docs/setup.md#2-organizer-access" target="_blank" rel="noreferrer">
         View account instructions on GitHub
       </a>
     </aside>
