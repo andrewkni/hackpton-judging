@@ -1,8 +1,8 @@
 # Judging performance plan
 
-**Phase 3 tooling is verified.** The [short checks](../docs/performance.md#phase-3-verification)
-cover all starting states and both request paths. The remaining step is the
-[full baseline](README.md#full-baseline) before choosing optimizations.
+**Phase 4A and 4B are implemented.** See the [matched short runs](../docs/phase4.md)
+for early results. The [full baseline](README.md#full-baseline) remains open.
+Use revision `8360925` for the pre-optimization comparison.
 
 The reference event has 331 projects in one building, 90 judges, and 15
 organizers. Each project needs four reviews. With five projects per batch,
@@ -62,15 +62,21 @@ Apply latency targets to realistic expected load except for the opening burst.
 Report accelerated runs separately. A valid waiting response counts as a
 successful request. Measure how long the judge waits for work independently.
 
-## Phase 4 — Targeted optimizations
+## Phase 4 — Targeted optimizations · In progress
 
-- [ ] Address the largest measured cost first. Candidates include repeated SQL,
-  event reconstruction, dashboard aggregation, lock duration, and selector work.
-- [ ] Change one thing at a time. Rerun correctness checks and the same workloads.
-  Keep improvements that exceed run-to-run variation and preserve judging rules.
-- [ ] If polling dominates load, compare server-sent events with polling.
-  Measure delivery latency, open connections, reconnects, resynchronization,
-  and fallback behavior across workers.
+- [x] **4A.** Load the current batch for active judge polls in both portals.
+- [x] **4B.** Return draft saves without reconstructing the event. Allow concurrent
+  edits to different batches and reject stale writes to the same batch.
+- [ ] Compare repeated realistic runs with the original revision. Confirm that
+  gains exceed normal variation and check for regressions on waiting judges.
+- [ ] **4C.** Profile assignment and submission contention before shortening
+  their exclusive event locks. Preserve reservation and scoring guarantees.
+- [ ] **4D.** Reduce repeated dashboard aggregation and eligibility work.
+- [ ] **4E.** Evaluate incremental state or caching if rebuilding event data
+  still dominates.
+- [ ] **4F.** If polling dominates load, compare server-sent events with polling.
+  Test delivery latency, reconnects, resynchronization, and fallback across workers.
+- [ ] **4G.** Tune workers, connection pools, and compression using measured load.
 
 ## Phase 5 — Capacity and reliability
 

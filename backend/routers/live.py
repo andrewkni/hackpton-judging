@@ -6,7 +6,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field, StrictBool
-from sqlalchemy import select
+from sqlalchemy import func, select, tuple_
 from sqlalchemy.orm import Session, joinedload, raiseload
 
 from auth import OrganizerAccess, require_organizer
@@ -207,18 +207,8 @@ class EventBatches:
         return "available"
 
     def batch_view(self, batch: LiveBatch):
-        visits = batch.visits
-        return {
-            "id": batch.id, "batch_number": self.batch_numbers.get(batch.id, self.completed[batch.judge_id] + 1),
-            "state": batch.state, "version": batch.version, **ballot(batch),
-            "organizer_entered": batch.organizer_updated_by is not None,
-            "assigned_at": batch.assigned_at, "submitted_at": batch.ended_at if batch.state == "submitted" else None,
-            "projects": [
-                {"name": self.teams[visit.team_id].project_name, "table": self.teams[visit.team_id].table_number,
-                 "room": self.teams[visit.team_id].location.room.name, "sample": False}
-                for visit in visits
-            ],
-        }
+        number = self.batch_numbers.get(batch.id, self.completed[batch.judge_id] + 1)
+        return batch_payload(batch, number, self.teams)
 
     def judge_view(self, judge: Judge):
         batch = self.active.get(judge.id)
@@ -230,8 +220,54 @@ class EventBatches:
         }
 
 
-def lock_event(session: Session, event_id: UUID):
-    event = session.get(Event, event_id, with_for_update=True,
+def batch_payload(batch: LiveBatch, number: int, teams: dict[UUID, Team]):
+    visits = batch.visits
+    return {
+        "id": batch.id, "batch_number": number,
+        "state": batch.state, "version": batch.version, **ballot(batch),
+        "organizer_entered": batch.organizer_updated_by is not None,
+        "assigned_at": batch.assigned_at, "submitted_at": batch.ended_at if batch.state == "submitted" else None,
+        "projects": [
+            {"name": teams[visit.team_id].project_name, "table": teams[visit.team_id].table_number,
+             "room": teams[visit.team_id].location.room.name, "sample": False}
+            for visit in visits
+        ],
+    }
+
+
+@timed("active_view_ms")
+def active_view(session: Session, event: Event, judge: Judge, batch: LiveBatch):
+    """An active batch takes precedence over pause, workload and availability checks."""
+    # Match the history order even if a concurrent submission finishes during this read.
+    completed = select(func.count()).select_from(LiveBatch).where(
+        LiveBatch.event_id == event.id, LiveBatch.judge_id == judge.id, LiveBatch.state == "submitted",
+        tuple_(LiveBatch.assigned_at, LiveBatch.id) < tuple_(batch.assigned_at, batch.id),
+    ).scalar_subquery()
+    rows = session.execute(select(Team, completed).where(
+        Team.event_id == event.id, Team.id.in_([visit.team_id for visit in batch.visits])
+    ).options(raiseload(Team.entries))).all()
+    teams = {team.id: team for team, _ in rows}
+    number = rows[0][1] + 1
+    return {
+        "event_name": event.name, "judge_name": judge.name,
+        "status": "judging" if event.status == "live" else event.status,
+        "paused": judge.paused, "attempt": batch_payload(batch, number, teams),
+        "last_batch_state": "active",
+    }
+
+
+def current_judge_view(session: Session, event: Event, judge: Judge):
+    batch = session.scalar(select(LiveBatch).where(
+        LiveBatch.event_id == event.id, LiveBatch.judge_id == judge.id, LiveBatch.state == "active"
+    ).options(joinedload(LiveBatch.visits)))
+    if batch is not None:
+        return active_view(session, event, judge, batch)
+    # Without an assignment the judge may need a building-wide eligibility decision.
+    return EventBatches(session, event).judge_view(judge)
+
+
+def lock_event(session: Session, event_id: UUID, *, shared=False):
+    event = session.get(Event, event_id, with_for_update={"read": True} if shared else True,
                         execution_options={"perf_event_lock": True})
     if event is None or event.archived:
         raise HTTPException(404, "Event not found")
@@ -467,7 +503,7 @@ def abandon(event_id: UUID, judge_id: UUID, data: Abandon,
 def judge_view(event_id: UUID, request: Request, response: Response, session: Session = Depends(get_session)):
     judge = authenticated_judge(session, event_id, request)
     response.headers["Cache-Control"] = "no-store"
-    return EventBatches(session, require_event(session, event_id)).judge_view(judge)
+    return current_judge_view(session, require_event(session, event_id), judge)
 
 
 @timed("prepare_ms")
@@ -526,11 +562,17 @@ def write_batch(event_id: UUID, batch_id: UUID, data: LiveProgress, session: Ses
                 request: Request | None = None, organizer: OrganizerAccess | None = None,
                 judge_id: UUID | None = None):
     with session.begin():
-        event = lock_event(session, event_id)
+        # Drafts may release reservations but never claim new ones. FOR SHARE
+        # lets unrelated drafts proceed while excluding assignment, submission,
+        # abandonment and event closure. Always lock the event before the batch.
+        event = lock_event(session, event_id, shared=not submit)
         judge = authenticated_judge(session, event_id, request) if organizer is None else event_record(
             session, Judge, event_id, judge_id
         )
-        batch = event_record(session, LiveBatch, event_id, batch_id)
+        query = select(LiveBatch).where(LiveBatch.event_id == event_id, LiveBatch.id == batch_id)
+        batch = session.scalar(query if submit else query.with_for_update())
+        if batch is None:
+            raise HTTPException(404, "Record not found in this event.")
         if batch.judge_id != judge.id:
             raise HTTPException(404, "Batch not found for this judge.")
         if submit and batch.state == "submitted":
@@ -577,6 +619,11 @@ def write_batch(event_id: UUID, batch_id: UUID, data: LiveProgress, session: Ses
             batch.state = "submitted"
             batch.ended_at = datetime.now(timezone.utc)
         session.flush()
+        if not submit:
+            view = active_view(session, event, judge, batch)
+            if organizer is not None:
+                return {key: view[key] for key in ("judge_name", "attempt", "status")}
+            return view
         state = EventBatches(session, event)
         if organizer is not None:
             return {"judge_name": judge.name, "attempt": state.batch_view(batch), "status": state.judge_status(judge)}
@@ -599,7 +646,7 @@ def organizer_judge_portal(event_id: UUID, judge_id: UUID, response: Response,
     event = require_event(session, event_id)
     judge = event_record(session, Judge, event_id, judge_id)
     response.headers["Cache-Control"] = "no-store"
-    return EventBatches(session, event).judge_view(judge)
+    return current_judge_view(session, event, judge)
 
 
 @organizer_router.post("/judges/{judge_id}/batch")

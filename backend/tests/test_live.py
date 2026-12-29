@@ -324,3 +324,36 @@ def test_limit_wins_when_last_submission_also_finishes_building(rehearsal):
         result = client.post(live + "/judge/batches/" + batch["id"] + "/submit", json=payload)
         assert result.json()["status"] == "workload_limit"
     assert all(c.get(live + "/judge").json()["status"] == "workload_limit" for c in clients)
+
+
+def test_active_poll_matches_assignment_without_event_history(rehearsal, monkeypatch):
+    from routers import live
+
+    r = rehearsal
+    add_tables(r, 10)
+    alice = r.judge(r.alice)
+    assert r.issue(r.brad).is_success
+    base = r.base + "/live"
+    assert r.owner.post(base + "/start").is_success
+    first = alice.post(base + "/judge/batch").json()["attempt"]
+    assert alice.post(base + "/judge/batches/" + first["id"] + "/submit", json={
+        "version": 0, "outcomes": ["evaluated"] * 5, "ranking": [3, 2, 1],
+    }).is_success
+    expected = alice.post(base + "/judge/batch").json()
+    assert expected["attempt"]["batch_number"] == 2
+    portal = base + "/judges/" + r.alice
+    monkeypatch.setattr(live, "EventBatches", lambda *_: pytest.fail("Unexpected full reconstruction"))
+    assert alice.get(base + "/judge").json() == expected
+    assert r.owner.get(portal + "/portal").json() == expected
+    assert r.owner.post(portal + "/pause", json={"paused": True}).is_success
+    assert alice.get(base + "/judge").json() == expected | {"paused": True}
+    suffix = "/batches/" + expected["attempt"]["id"]
+    draft = {"version": 0, "outcomes": ["evaluated"] + [None] * 4, "ranking": [1], "notes": "demo"}
+    saved = r.owner.patch(portal + suffix, json=draft).json()
+    assert set(saved) == {"judge_name", "attempt", "status"}
+    assert saved["attempt"]["organizer_entered"] and saved["attempt"]["batch_number"] == 2
+    expected.update(attempt=saved["attempt"], paused=True)
+    assert alice.get(base + "/judge").json() == expected
+    assert r.owner.post(base + "/end").is_success
+    assert alice.patch(base + "/judge" + suffix, json=draft | {"version": 1}).status_code == 409
+    assert alice.get(base + "/judge").json() == expected | {"status": "closed"}

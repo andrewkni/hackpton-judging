@@ -159,3 +159,43 @@ def test_concurrent_corrections_preserve_one_revision(live, rehearsal):
     result = owner.get(path).json()
     assert len(result["history"]) == 1
     assert result["history"][0]["after"]["notes"] == result["notes"]
+
+
+def test_different_batches_can_save_together(live, monkeypatch):
+    from routers import live as routes
+
+    base, first, second = live
+    path = base + "/judge/batches/"
+    batches = [c.post(base + "/judge/batch").json()["attempt"] for c in (first, second)]
+    both_flushed = Barrier(2, timeout=5)
+    render = routes.active_view
+
+    def synchronize(*args):
+        # Both transactions must reach response construction before either commits.
+        both_flushed.wait()
+        return render(*args)
+
+    monkeypatch.setattr(routes, "active_view", synchronize)
+    payload = {"version": 0, "outcomes": ["evaluated"] + [None] * 4, "ranking": []}
+    responses = race(*(lambda c=c, b=b: c.patch(path + b["id"], json=payload)
+                       for c, b in zip((first, second), batches)))
+    assert all(response.is_success for response in responses)
+    assert all(response.json()["attempt"]["version"] == 1 for response in responses)
+
+
+def test_concurrent_draft_writes_check_version_under_batch_lock(live, rehearsal):
+    base, alice, _ = live
+    batch = alice.post(base + "/judge/batch").json()["attempt"]
+    suffix = "/batches/" + batch["id"]
+    payload = {"version": 0, "outcomes": [None] * 5, "ranking": []}
+    proxy = base + "/judges/" + rehearsal.alice
+    responses = race(
+        lambda: alice.patch(base + "/judge" + suffix, json=payload | {"notes": "phone"}),
+        lambda: rehearsal.owner.patch(proxy + suffix, json=payload | {"notes": "organizer"}),
+    )
+    assert sorted(response.status_code for response in responses) == [200, 409]
+    winner = next(response.json()["attempt"] for response in responses if response.is_success)
+    assert winner["version"] == 1
+    assert winner["organizer_entered"] == (winner["notes"] == "organizer")
+    assert alice.get(base + "/judge").json()["attempt"] == winner
+    assert rehearsal.owner.get(proxy + "/portal").json()["attempt"] == winner

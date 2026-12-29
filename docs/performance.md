@@ -1,11 +1,11 @@
 # Local performance checks
 
-[Performance plan and targets](../performance/PLAN.md)
+[Performance plan and targets](../performance/PLAN.md) · [Phase 4 before and after](phase4.md)
 
 See the [workload guide](../performance/README.md) for commands, timing profiles,
 and result files. These checks exercise one local FastAPI worker with the native
-selector and PostgreSQL 17. Locust runs on the same machine. Browser rendering,
-the Next.js proxy, and hosted network latency are outside these measurements.
+selector and PostgreSQL 17. Locust runs on the same machine. The frontend target includes the Next.js proxy. Browser rendering and hosted
+network latency are outside these measurements.
 
 ## Phase 2 verification
 
