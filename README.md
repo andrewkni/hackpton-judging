@@ -60,6 +60,10 @@ Download a snapshot with **Export spreadsheet** before judging and periodically 
 
 The spreadsheet uses its own assignment and scoring rules. Edits don’t sync back to the app. [Manual dispatch and recovery instructions](docs/architecture.md#spreadsheet-recovery)
 
+## Acknowledgments
+
+The **HackPrinceton team** designed the judging process. The app borrows from [Podium](https://github.com/Kevin-Liu-01/Podium)’s priority framework to decide which teams to include in each judge’s next batch.
+
 ## Development
 
 - [Local setup, owner access and Render staging](docs/setup.md)
