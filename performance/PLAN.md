@@ -1,7 +1,8 @@
 # Judging performance plan
 
-**Next up is Phase 3.** Measure where time goes during a realistic event before
-changing the application or choosing Render instance sizes.
+**Phase 3 tooling is verified.** The [short checks](../docs/performance.md#phase-3-verification)
+cover all starting states and both request paths. The remaining step is the
+[full baseline](README.md#full-baseline) before choosing optimizations.
 
 The reference event has 331 projects in one building, 90 judges, and 15
 organizers. Each project needs four reviews. With five projects per batch,
@@ -26,17 +27,18 @@ four remaining slots separately from lost submissions.
   The event completed 264 batches. The burst assigned 66 batches and left
   24 judges waiting, as expected before any projects were released.
 
-## Phase 3 — Instrumentation and realistic baseline · Next
+## Phase 3 — Instrumentation and realistic baseline · In progress
 
-- [ ] Add opt-in timings for connection checkout, event lock waits, SQL calls,
+- [x] Add opt-in timings for connection checkout, event lock waits, SQL calls,
   event reconstruction, candidate preparation, C++ selection, and commit.
   Keep credentials and judging content out of logs.
-- [ ] Sample CPU, memory, database connections, and lock waits every five seconds.
+- [x] Sample CPU, memory, database connections, and lock waits every five seconds.
   Record the commit, hardware, worker count, selector, seed, and timing profile.
-- [ ] Add reproducible starting states with 0, 132, and 237 submitted batches.
+- [x] Add reproducible starting states with 0, 132, and 237 submitted batches.
   Support direct FastAPI requests and requests through a production Next.js build.
-- [ ] Run the correctness suite and full rehearsal, then smoke, light, and
-  moderate loads. Repeat the burst and 30-minute realistic expected load
+- [x] Run the correctness suite and full rehearsal. Verify measurements with
+  short light, moderate, burst, and expected-load runs.
+- [ ] Run smoke, light, and moderate at their default durations. Repeat the burst and 30-minute realistic expected load
   three times per configuration. Start each run from equivalent data.
 - [ ] Publish median results and run-to-run variation for endpoint p50, p95,
   p99, throughput, failures, bandwidth, resource use, and time waiting for work.

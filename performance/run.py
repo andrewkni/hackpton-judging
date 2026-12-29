@@ -3,74 +3,50 @@ import argparse
 import csv
 import json
 import os
+import platform
 import secrets
-import socket
 import subprocess
 import sys
 import tempfile
 import time
-from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
-from scenarios import SCENARIOS
-
-ROOT = Path(__file__).resolve().parent
-BACKEND = ROOT.parent / "backend"
-PYTHON = BACKEND / ".venv/bin/python"
-LOCUST = ROOT / ".venv/bin/python"
-ORIGIN = "http://127.0.0.1:8001"
+from monitor import watch
+from scenarios import SCENARIOS, STATES, baseline_matrix
+from servers import API, PROXY, ROOT, BACKEND, FRONTEND, LOCUST, PYTHON, build_frontend, process, servers
+from report import publish
 
 
-@contextmanager
-def api_server(env):
-    import httpx
-
-    server = subprocess.Popen([PYTHON, "-m", "uvicorn", "main:app", "--host", "127.0.0.1",
-                               "--port", "8001", "--workers", "1", "--no-access-log",
-                               "--timeout-keep-alive", "15"],
-                              cwd=BACKEND, env=env)
-    try:
-        with httpx.Client(base_url=ORIGIN, trust_env=False) as client:
-            for _ in range(100):
-                if server.poll() is not None:
-                    raise RuntimeError("FastAPI stopped during startup")
-                try:
-                    if client.get("/openapi.json", timeout=1).is_success:
-                        break
-                except httpx.TransportError:
-                    pass
-                time.sleep(0.1)
-            else:
-                raise RuntimeError("FastAPI did not become ready")
-            yield client
-    finally:
-        server.terminate()
-        server.wait(timeout=15)
-
-
-def run(tmp, name, profile, seconds, seed):
+def run(tmp, name, profile, seconds, seed, state="fresh", frontend=None, suite=None):
     import psycopg
     from cryptography.fernet import Fernet
 
-    scenario = SCENARIOS[name]
-    with socket.socket() as probe:
-        probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        probe.bind(("127.0.0.1", 8001))
-
+    scenario = SCENARIOS.get(name)
     run_id = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(4)
     results = ROOT / "results" / run_id
-    results.mkdir()
-    config = dict(scenario=name, profile=profile, seconds=seconds, seed=seed,
-                  judges=scenario.judges, organizers=scenario.organizers)
-    (results / "config.json").write_text(json.dumps(config, indent=2))
+    if scenario:
+        results.mkdir()
+
+        def git(*args):
+            return subprocess.check_output(["git", *args], cwd=ROOT, text=True).strip()
+
+        config = dict(scenario=name, profile=profile, seconds=seconds, seed=seed,
+                      judges=scenario.judges, organizers=scenario.organizers, state=state,
+                      initial_batches=STATES[state], target="frontend" if frontend else "backend",
+                      commit=git("rev-parse", "HEAD"), dirty=bool(git("status", "--porcelain")),
+                      platform=platform.platform(), cpu=platform.processor(), cores=os.cpu_count(),
+                      ram_mib=os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") // 2**20,
+                      workers=1, selector="native", python=platform.python_version(), suite=suite)
+        (results / "config.json").write_text(json.dumps(config, indent=2))
     password = secrets.token_hex(24)
     url = f"postgresql://judging_perf:{password}@127.0.0.1:5433/judging_perf"
     manifest = tmp / "users.json"
     compose = ["docker", "compose", "-f", str(ROOT / "compose.yaml"), "-p", "judging-perf-" + run_id]
     docker_env = dict(os.environ, PERF_PASSWORD=password)
-    env = dict(docker_env, DATABASE_URL=url, APP_ORIGIN=ORIGIN, PYTHONPATH=str(BACKEND),
-               PERF_SCENARIO=name, PERF_MANIFEST=str(manifest), JUDGE_CODE_ENCRYPTION_KEY=Fernet.generate_key().decode())
+    env = dict(docker_env, PERF_ENABLED="0", DATABASE_URL=url, APP_ORIGIN=PROXY if frontend else API,
+               PERF_STATE=state, PYTHONPATH=str(BACKEND), PERF_SCENARIO=name, PERF_MANIFEST=str(manifest),
+               JUDGE_CODE_ENCRYPTION_KEY=Fernet.generate_key().decode())
 
     def backend(*args):
         subprocess.run([PYTHON, *args], cwd=BACKEND, env=env, check=True)
@@ -82,9 +58,15 @@ def run(tmp, name, profile, seconds, seed):
             db.execute("CREATE EXTENSION pg_stat_statements")
             db.execute("SELECT count(*) FROM pg_stat_statements")
         backend("-m", "alembic", "upgrade", "head")
+        if name == "check":
+            env["RUN_EVENT_REHEARSAL"] = "1"
+            backend("-m", "pytest", "-q")
+            return
         backend(ROOT / "seed.py")
         users = json.loads(manifest.read_text())
-        with api_server(env) as client:
+        env.update(PERF_ENABLED="1", PERF_TIMINGS=str(results / "timings.jsonl"))
+        container = subprocess.check_output([*compose, "ps", "-q", "db"], env=docker_env, text=True).strip()
+        with servers(env, frontend) as (client, processes):
             if scenario.judges > 180:
                 stage_sessions(client, users, scenario.judges)
                 manifest.write_text(json.dumps(users))
@@ -93,10 +75,18 @@ def run(tmp, name, profile, seconds, seed):
             report = results / "workflow.json"
             load_env = dict(os.environ, PERF_MANIFEST=str(manifest), PERF_PROFILE=profile,
                             PERF_SCENARIO=name, PERF_SEED=str(seed), PERF_REPORT=str(report))
-            subprocess.run([LOCUST, "-m", "locust", "-f", script, "--headless",
-                            "--host", ORIGIN, "-u", str(scenario.users), "-r", "10",
-                            "-t", f"{seconds}s", "--stop-timeout", "35", "--only-summary",
-                            "--csv", str(results / name)], cwd=ROOT, env=load_env, check=True)
+            command = [LOCUST, "-m", "locust", "-f", script, "--headless",
+                       "--host", env["APP_ORIGIN"], "-u", str(scenario.users), "-r", "10",
+                       "-t", f"{seconds}s", "--stop-timeout", "35", "--only-summary",
+                       "--csv", str(results / name)]
+            with psycopg.connect(url, autocommit=True) as db:
+                db.execute("SELECT pg_stat_statements_reset()")
+                start = time.time()
+                with process(command, cwd=ROOT, env=load_env) as load:
+                    watch(load, processes, db, container, results)
+                    if load.returncode:
+                        raise subprocess.CalledProcessError(load.returncode, command)
+                end = time.time()
             client.post("/api/organizer-accounts/login", json=users["organizers"][0]).raise_for_status()
             dashboard = client.get(f"/api/events/{users['event']}/live/dashboard").raise_for_status().json()
             if name == "smoke":
@@ -104,7 +94,11 @@ def run(tmp, name, profile, seconds, seed):
                     validate_requests(csv.DictReader(stats))
                 validate(dashboard)
             else:
-                validate_event(name, json.loads(report.read_text()), dashboard)
+                validate_event(name, json.loads(report.read_text()), dashboard, STATES[state])
+            if not (results / "requests.json").exists():
+                raise RuntimeError("Missing final request statistics")
+            (results / "validated.json").write_text(json.dumps({"start": start, "end": end}))
+            return results
 
     finally:
         subprocess.run([*compose, "down"], env=docker_env, check=True)
@@ -126,11 +120,12 @@ def stage_sessions(client, users, count):
     users["sessions"] = sessions
 
 
-def validate_event(name, report, dashboard):
+def validate_event(name, report, dashboard, initial=0):
     scenario = SCENARIOS[name]
     counts = report["requests"]
     judges, teams = dashboard["judges"], dashboard["teams"]
     batches = report["submissions"]
+    total = initial + batches
     active = [j["batch"] for j in judges if j["batch"]]
     pending = sum(t["pending"] for t in teams)
     if (report["failures"] or dashboard["event_status"] != "live" or len(teams) != 331
@@ -150,9 +145,9 @@ def validate_event(name, report, dashboard):
             or counts.get("Autosave notes", 0) < counts.get("Save visit", 0)
             or report["assignments"].get("judging", 0) != batches + len(active)
             or any(j["completed_batches"] > 5 for j in judges)
-            or sum(j["completed_batches"] for j in judges) != batches
-            or sum(t["submitted"] for t in teams) != 5 * batches
-            or sum(t["points"] for t in teams) != 6 * batches
+            or sum(j["completed_batches"] for j in judges) != total
+            or sum(t["submitted"] for t in teams) != 5 * total
+            or sum(t["points"] for t in teams) != 6 * total
             or any(t["submitted"] + t["pending"] > 4 for t in teams)
             or pending != sum(b["resolved"] for b in active)):
         raise RuntimeError("Dashboard and acknowledged submissions disagree")
@@ -185,19 +180,41 @@ def validate(dashboard):
         raise RuntimeError("Smoke test dashboard totals failed validation")
 
 
-if __name__ == "__main__":
+def baseline(tmp, seed):
+    suite = "baseline-" + datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+    destination = ROOT / "results" / (suite + ".md")
+    run(tmp, "check", None, 0, seed)
+    subprocess.run([LOCUST, "-m", "unittest", "discover", "-s", str(ROOT)], check=True)
+    subprocess.run(["node", "--test", *sorted((FRONTEND / "tests").glob("*.test.mjs"))],
+                   cwd=FRONTEND, check=True)
+    subprocess.run(["npm", "run", "typecheck"], cwd=FRONTEND, check=True)
+    frontend = tmp / "frontend"
+    build_frontend(frontend)
+    completed = []
+    for name, target, state in baseline_matrix():
+        profile = "accelerated" if name == "smoke" else "realistic"
+        path = run(tmp, name, profile, SCENARIOS[name].seconds, seed, state,
+                   frontend if target == "frontend" else None, suite)
+        completed.append(path)
+        publish(completed, destination)
+
+
+def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("scenario", choices=SCENARIOS)
+    parser.add_argument("scenario", choices=[*SCENARIOS, "check", "baseline"])
     parser.add_argument("--profile", choices=["accelerated", "realistic"])
     parser.add_argument("--duration", type=int, help="override workload duration in seconds")
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--state", choices=STATES, default="fresh")
+    parser.add_argument("--target", choices=["backend", "frontend"], default="backend")
     args = parser.parse_args()
-    if args.scenario in ("smoke", "burst") and (args.profile or args.duration is not None):
-        parser.error("Smoke and burst have fixed timing")
+    if args.scenario in ("smoke", "burst", "baseline", "check"):
+        if args.profile or args.duration is not None or args.state != "fresh":
+            parser.error("This scenario has fixed timing and starting states")
+    if args.scenario in ("baseline", "check") and args.target != "backend":
+        parser.error("This command manages its own targets")
     if args.duration is not None and args.duration < 60:
         parser.error("Allow at least 60 seconds for ramp-up and polling")
-    profile = args.profile or ("accelerated" if args.scenario == "smoke" else "realistic")
-    seconds = args.duration or SCENARIOS[args.scenario].seconds
     if not PYTHON.exists():
         parser.error("Set up backend/.venv first (see docs/setup.md)")
     if Path(sys.prefix) != BACKEND / ".venv":
@@ -205,6 +222,22 @@ if __name__ == "__main__":
     if not LOCUST.exists():
         subprocess.run([PYTHON, "-m", "venv", ROOT / ".venv"], check=True)
     subprocess.run([LOCUST, "-m", "pip", "install", "-q", "-r", ROOT / "requirements.txt"], check=True)
-    with tempfile.TemporaryDirectory() as directory:
-        run(Path(directory), args.scenario, profile, seconds, args.seed)
+    with tempfile.TemporaryDirectory(dir=ROOT / "results") as directory:
+        tmp = Path(directory)
+        if args.scenario == "check":
+            run(tmp, "check", None, 0, args.seed)
+        elif args.scenario == "baseline":
+            baseline(tmp, args.seed)
+        else:
+            frontend = tmp / "frontend" if args.target == "frontend" else None
+            if frontend:
+                build_frontend(frontend)
+            profile = args.profile or ("accelerated" if args.scenario == "smoke" else "realistic")
+            seconds = args.duration or SCENARIOS[args.scenario].seconds
+            path = run(tmp, args.scenario, profile, seconds, args.seed, args.state, frontend)
+            publish([path], path / "report.md")
     print("Benchmark validation passed.")
+
+
+if __name__ == "__main__":
+    main()

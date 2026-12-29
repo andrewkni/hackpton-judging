@@ -12,7 +12,10 @@ if database_url.startswith("postgres://"):
 elif database_url.startswith("postgresql://"):
     database_url = "postgresql+psycopg://" + database_url.removeprefix("postgresql://")
 
-engine = create_engine(database_url, pool_pre_ping=True)
+import perf
+
+options = {"poolclass": perf.MeasuredPool} if perf.ENABLED else {}
+engine = create_engine(database_url, pool_pre_ping=True, **options)
 SessionLocal = sessionmaker(bind=engine)
 
 

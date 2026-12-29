@@ -3,6 +3,7 @@ import json
 import os
 import secrets
 from pathlib import Path
+from unittest.mock import patch
 
 from database import SessionLocal, engine
 from main import app
@@ -13,7 +14,27 @@ from models.team import Team
 from models.venue import Building, Event, Room, VenueTable
 from organizer_security import password_hash
 from sqlalchemy import select
-from scenarios import SCENARIOS
+from scenarios import SCENARIOS, STATES, history_batches
+
+
+def prefill(client, base, codes, count):
+    # Isolate the native selector's random tie breaks to the measured server.
+    # The application still checks eligibility, locks, saves and scores each batch.
+    with patch("routers.live.measured_select") as choose:
+        for index, numbers in history_batches(count, len(codes)):
+            choose.return_value = numbers
+            portal = f"{base}/live/judges/{codes[index]['judge_id']}"
+            batch = client.post(portal + "/batch").raise_for_status().json()["attempt"]
+            if not batch or [p["table"] for p in batch["projects"]] != numbers:
+                raise RuntimeError("Unable to replay the starting state")
+            client.post(portal + "/batches/" + batch["id"] + "/submit", json={
+                "outcomes": ["evaluated"] * 5, "ranking": [1, 2, 3], "version": batch["version"],
+            }).raise_for_status()
+    dashboard = client.get(base + "/live/dashboard").raise_for_status().json()
+    if (sum(t["submitted"] for t in dashboard["teams"]) != 5 * count
+            or sum(t["points"] for t in dashboard["teams"]) != 6 * count
+            or any(j["batch"] for j in dashboard["judges"])):
+        raise RuntimeError("Incorrect starting state")
 
 
 def seed():
@@ -62,6 +83,7 @@ def seed():
         if len(codes) != judges:
             raise RuntimeError(f"Expected {judges} access codes")
         client.post(base + "/live/start").raise_for_status()
+        prefill(client, base, codes, STATES[os.environ.get("PERF_STATE", "fresh")])
 
     data = {"event": event_id, "join": join_code, "organizers": accounts,
             "codes": [entry["code"] for entry in codes]}

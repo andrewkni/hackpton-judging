@@ -17,6 +17,7 @@ from models.organizer import Organizer
 from models.team import Team
 from models.venue import Building, Event
 from optimizer import Candidate, select_batch
+from perf import timed
 from routers.judge_access import judge_session
 from routers.practice import BATCH_SIZE, Progress
 from routers.readiness import readiness_report
@@ -64,6 +65,7 @@ def ballot(batch: LiveBatch):
 
 
 class EventBatches:
+    @timed("rebuild_ms")
     def __init__(self, session: Session, event: Event):
         self.event = event
         teams = session.scalars(
@@ -156,6 +158,7 @@ class EventBatches:
         if charge is not None:
             charge.review_slot = self.next_slot(visit.team_id)
 
+    @timed("eligibility_ms")
     def candidates(self, judge: Judge):
         return [
             team for team in self.by_building.get(judge.building_id, ())
@@ -228,7 +231,8 @@ class EventBatches:
 
 
 def lock_event(session: Session, event_id: UUID):
-    event = session.get(Event, event_id, with_for_update=True)
+    event = session.get(Event, event_id, with_for_update=True,
+                        execution_options={"perf_event_lock": True})
     if event is None or event.archived:
         raise HTTPException(404, "Event not found")
     return event
@@ -466,13 +470,8 @@ def judge_view(event_id: UUID, request: Request, response: Response, session: Se
     return EventBatches(session, require_event(session, event_id)).judge_view(judge)
 
 
-def assign_batch(session: Session, event: Event, judge: Judge):
-    """Both portals call this under the event lock after authorizing the judge."""
-    data = EventBatches(session, event)
-    eligible = data.candidates(judge)
-    if data.judge_status(judge, eligible) != "ready":
-        return data.judge_view(judge)
-
+@timed("prepare_ms")
+def prepare_candidates(data, eligible):
     candidates = [
         Candidate(team.team_number, team.table_number, data.submitted[team.id], data.pending[team.id])
         for team in eligible
@@ -483,7 +482,21 @@ def assign_batch(session: Session, event: Event, judge: Judge):
         [data.teams[v.team_id].team_number for v in batch.visits if v.team_id in eligible_ids]
         for batch in data.history
     ]
-    selected = select_batch(candidates, BATCH_SIZE, history)
+    return candidates, history
+
+
+measured_select = timed("selector_ms")(select_batch)
+
+
+def assign_batch(session: Session, event: Event, judge: Judge):
+    """Both portals call this under the event lock after authorizing the judge."""
+    data = EventBatches(session, event)
+    eligible = data.candidates(judge)
+    if data.judge_status(judge, eligible) != "ready":
+        return data.judge_view(judge)
+
+    candidates, history = prepare_candidates(data, eligible)
+    selected = measured_select(candidates, BATCH_SIZE, history)
     by_number = {team.team_number: team for team in eligible}
     if (len(selected) != BATCH_SIZE or len(set(selected)) != BATCH_SIZE
             or not set(selected).issubset(by_number)):

@@ -1,6 +1,6 @@
 # Local judging workloads
 
-[Performance plan](PLAN.md) · [Phase 2 measurements](../docs/performance.md)
+[Performance plan](PLAN.md) · [Performance measurements](../docs/performance.md)
 
 Run from the repository root on macOS or Linux with Docker Compose running,
 ports 5433 and 8001 free, and the [backend virtual environment and native
@@ -13,6 +13,76 @@ python3 performance/run.py smoke
 The runner uses the backend interpreter, creates a separate Locust environment
 in `performance/.venv`, and installs the pinned Locust release. The first run
 requires access to PyPI and the PostgreSQL 17 Docker image.
+
+## Phase 3 measurements
+
+Run a short check from the repository root. Use `check` to run backend tests
+including the full rehearsal in a separate, disposable database.
+
+```sh
+python3 performance/run.py check
+python3 performance/run.py expected --duration 60
+python3 performance/run.py light --profile accelerated --duration 60 --state mid
+python3 performance/run.py moderate --profile accelerated --duration 60 --state late --target frontend
+python3 performance/run.py burst --target frontend
+```
+
+The default `backend` target sends requests straight to FastAPI. The `frontend`
+target requires Node and installed frontend dependencies (`cd frontend && npm ci`).
+It builds a temporary production copy of Next.js with the benchmark API origin
+and tests its HTTP rewrites on loopback port 3001. Browser rendering is outside
+the test. The runner leaves the development build and database alone.
+
+Use `--state fresh` (default), `mid`, or `late` to start with 0, 132, or 237
+submitted batches. Before measurement, the seeder replays a fixed rotation
+through the organizer assignment and submission routes. It substitutes only
+the selection order during setup to avoid random tie breaks. The routes
+validate eligible teams and score rankings. The measured server runs the
+native selector. Smoke and burst always start fresh.
+
+### Full baseline
+
+```sh
+python3 performance/run.py baseline
+```
+
+Allow about ten hours on an otherwise idle machine with sleep disabled.
+The command runs backend, workload, and frontend checks and builds Next.js
+once. It runs smoke, light, and moderate against FastAPI, then repeats the
+following three times for each request path.
+
+- One fresh 90-judge burst.
+- Three 30-minute realistic 105-user runs, one for each starting state.
+
+All 27 runs are sequential and each gets a new database. The suite updates
+`performance/results/baseline-<timestamp>.md` after each validated run. A failed
+check stops the suite and preserves earlier reports. For individual runs, open
+`report.md` inside the result directory. To combine selected result directories,
+run `python3 performance/report.py -o performance/results/comparison.md DIR1 DIR2`.
+The reporter groups matching configurations and shows medians with min–max
+ranges. Keep the code and machine configuration constant throughout a suite.
+
+### What the runner measures
+
+- `requests.json` stores final Locust counts, response body bytes, throughput,
+  and endpoint p50/p95/p99. Locust rounds latency buckets. Server timings
+  exclude readiness, fixture generation, and final validation via the time
+  window in `validated.json`.
+- `timings.jsonl` records per-request stages by handler name. The benchmark
+  server sets `PERF_ENABLED=1` and `PERF_TIMINGS` to a private local output
+  path. Normal startup leaves instrumentation off. Records omit request paths,
+  headers, SQL text, parameters, and judging content.
+- `checkout_ms` includes pool pre-ping. `lock_query_ms` measures the complete
+  event row lock query including any wait. `lock_held_ms` measures from query
+  completion to connection return after commit. `commit_ms` includes returning
+  the connection. SQL overlaps reconstruction and flush. Do not add stages.
+- `resources.jsonl` samples process CPU and resident memory, Docker CPU and
+  memory, database connections, active sessions, lock waiters, and the oldest
+  observed wait every five seconds. Short waits can fall between samples.
+  CPU uses 100% per logical core. The local runs have no hosting resource caps.
+- `postgres.json` lists the 25 statement IDs with the most cumulative execution
+  time after resetting statistics in the isolated database. `config.json` records
+  the revision, working tree status, host, seed, target, and workload.
 
 ## Choose a workload
 

@@ -29,3 +29,22 @@ def organizer_role(index):
     return ("dashboard", "log", "roster", "dashboard", "portal",
             "dashboard", "dashboard", "log", "dashboard", "roster",
             "dashboard", "portal", "dashboard", "log", "dashboard")[index % 15]
+
+
+STATES = {"fresh": 0, "mid": 132, "late": 237}
+
+
+def history_batches(count, judge_count):
+    """Round-robin five-project fixtures with no repeated judge/project pair."""
+    for batch in range(count):
+        yield batch % judge_count, [1 + (batch * 5 + i) % 331 for i in range(5)]
+
+
+def baseline_matrix():
+    for name in ("smoke", "light", "moderate"):
+        yield name, "backend", "fresh"
+    for _ in range(3):
+        for target in ("backend", "frontend"):
+            yield "burst", target, "fresh"
+            for state in STATES:
+                yield "expected", target, state
