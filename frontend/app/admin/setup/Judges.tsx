@@ -322,7 +322,11 @@ export default function Judges({ base, eventId, buildings, hasMappedTables, edit
             {editable && <TrashButton label={`Delete ${judge.name}`} title="Delete judge" onClick={() => void deleteJudges(judge)}/>}
           </div>
         </div>}
-        {!judge && <button type="submit" className="md:col-span-full md:justify-self-start">Add judge</button>}
+        {!judge && <div className="flex items-center gap-2 md:col-span-full">
+          <button type="submit">Add judge</button>
+          <TrashButton label="Cancel adding judge" title="Cancel new judge" disabled={busy}
+            onClick={() => setAdding(false)}/>
+        </div>}
       </fieldset>;
   }
 
@@ -356,9 +360,9 @@ export default function Judges({ base, eventId, buildings, hasMappedTables, edit
               aria-describedby={!loading && assignHint ? "assign-building-hint" : undefined}
               onClick={() => void assignBuildings()}>Auto-assign buildings</button>
           </>}
-          {(editable || live) &&
+          {(editable || live) && !adding &&
             <button type="button" disabled={busy || loading} onClick={() => setAdding(value => !value)}>
-              {adding ? "Cancel new judge" : "+ Add judge"}
+              + Add judge
             </button>}
           {editable && <>
             <button type="button" disabled={busy || loading} onClick={() => {

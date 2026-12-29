@@ -70,7 +70,7 @@ This free setup is for short-lived development review: web services sleep when i
 
 1. Open **Judges & check-in** and select **Generate personal codes** to fill the **Personal code** column. Active codes stay visible after refresh. Download the judge names and codes as a CSV when needed. Give each judge their own code at check-in. Use **Code** beside a judge to issue an individual replacement.
 2. Share the event ID at the judging meeting. Judges enter it with their personal code on `/judge` after check-in. They can use the same code to sign in again while the event is open. Each sign-in replaces the judge's previous session. Unchecking a judge signs them out and blocks sign-in until they check in again. Issuing a replacement invalidates the old code.
-3. Assign buildings and open **Practice round**. Signed-in judges can wait on the portal and will see the practice batch when it becomes available. Practice scores remain separate from live judging.
+3. Assign buildings and open **Practice round**. Signed-in judges can wait on the portal and will see the practice batch when it becomes available. Practice outcomes, rankings and notes stay in the browser and are discarded when judges leave or reload. They never affect live judging.
 
 Sign in as the organizer to issue judge codes. Set `APP_ORIGIN` to the shared HTTPS frontend address before the meeting. Local loopback addresses only work on the machine running the app.
 
@@ -100,6 +100,15 @@ batches and practice rounds are omitted. As in the manual log, absences
 go in Notes and unpicked tables receive zero on scored rows. Use **Skip?**
 in the settings sheet to remove a table from suggestions. The spreadsheet
 uses its own dispatch and ranking formulas, including its own review target.
+
+### Live judging absences
+
+The first submitted absence for a team releases its review slot without a score.
+Each later absence counts as one review worth zero points in the team's average.
+An active batch holds the team until submission. Abandoned batches do not count.
+The Teams tab shows submitted absences. In the batch log, a dash means no score
+and a zero counts toward the review target. Previously excused absences keep
+their original scores and count toward the team's absence history.
 
 ### Batch selector
 

@@ -30,6 +30,8 @@ export default function JudgeLive({ eventId }: { eventId: string }) {
   const [notes, setNotes] = useState<{ batchId: string; value: string }>();
   const viewRef = useRef<View | undefined>(undefined);
   const hasLoadedView = useRef(false);
+  const cooldownElapsed = useRef(false);
+  const prefetchedBatch = useRef(false);
   const [newBatchNotice, setNewBatchNotice] = useState<{ id: string; number: number }>();
 
   const receiveView = useCallback((updated: View, announceNewBatch = false) => {
@@ -77,6 +79,7 @@ export default function JudgeLive({ eventId }: { eventId: string }) {
           setRetry(undefined);
         }
         receiveView(updated, true);
+        if (["waiting", "awaiting_submissions", "insufficient_teams"].includes(updated.status)) setRequested(true);
         setLoadError("");
       } catch (error) {
         if (active) {
@@ -97,17 +100,23 @@ export default function JudgeLive({ eventId }: { eventId: string }) {
     return () => window.clearTimeout(timer);
   }, [newBatchNotice]);
 
-  const getBatch = useCallback(async () => {
+  const getBatch = useCallback(async (duringCooldown = false) => {
     setBusy(true);
     setError("");
     try {
       const updated = await api<View>(base + "/batch", {});
       receiveView(updated, true);
-      setRequested(updated.status === "waiting" || updated.status === "awaiting_submissions");
-      setSubmitPhase(undefined);
+      setRequested(["waiting", "awaiting_submissions", "insufficient_teams"].includes(updated.status));
+      if (duringCooldown) {
+        prefetchedBatch.current = true;
+        if (cooldownElapsed.current) setSubmitPhase(undefined);
+      } else setSubmitPhase(undefined);
     } catch (error) {
-      setRequested(false);
-      setSubmitPhase(undefined);
+      setRequested(duringCooldown);
+      if (duringCooldown) {
+        prefetchedBatch.current = true;
+        if (cooldownElapsed.current) setSubmitPhase(undefined);
+      } else setSubmitPhase(undefined);
       failed(error);
     } finally {
       setBusy(false);
@@ -117,20 +126,20 @@ export default function JudgeLive({ eventId }: { eventId: string }) {
   useEffect(() => {
     if (submitPhase !== "submitted") return;
     const timer = window.setTimeout(() => {
-      setSubmitPhase("fetching");
-      void getBatch();
+      cooldownElapsed.current = true;
+      setSubmitPhase(prefetchedBatch.current ? undefined : "fetching");
     }, 10_000);
     return () => window.clearTimeout(timer);
   }, [getBatch, submitPhase]);
 
   // Only retry automatically after the judge has requested work during this visit.
   useEffect(() => {
-    if (!busy && requested && !view?.attempt && !view?.paused && !signedOut && view?.status === "ready") {
+    if (!busy && requested && !submitPhase && !view?.attempt && !view?.paused && !signedOut && view?.status === "ready") {
       void getBatch();
     }
-  }, [view, busy, requested, signedOut]);
+  }, [view, busy, requested, signedOut, submitPhase, getBatch]);
 
-  async function save(path: string, data: LiveProgress, submit: boolean) {
+  const save = useCallback(async (path: string, data: LiveProgress, submit: boolean) => {
     setBusy(true);
     setError("");
     try {
@@ -141,7 +150,11 @@ export default function JudgeLive({ eventId }: { eventId: string }) {
       if (submit) {
         setRequested(false);
         setNewBatchNotice(undefined);
-        setSubmitPhase(updated.status === "workload_limit" ? undefined : "submitted");
+        const shouldPrefetch = updated.status !== "workload_limit";
+        cooldownElapsed.current = false;
+        prefetchedBatch.current = false;
+        setSubmitPhase(shouldPrefetch ? "submitted" : undefined);
+        if (shouldPrefetch) window.setTimeout(() => void getBatch(true), 0);
       }
     } catch (error) {
       if (error instanceof ApiError && error.status === 409) {
@@ -161,7 +174,19 @@ export default function JudgeLive({ eventId }: { eventId: string }) {
     } finally {
       setBusy(false);
     }
-  }
+  }, [base, failed, getBatch, receiveView]);
+
+  useEffect(() => {
+    const batch = view?.attempt;
+    if (!notes || !batch || notes.batchId !== batch.id || notes.value === batch.notes ||
+        busy || retry || view?.status !== "judging") return;
+    const timer = window.setTimeout(() => {
+      void save(base + "/batches/" + batch.id, {
+        outcomes: batch.outcomes, ranking: batch.ranking, version: batch.version, notes: notes.value,
+      }, false);
+    }, 700);
+    return () => window.clearTimeout(timer);
+  }, [base, busy, notes, retry, save, view]);
 
   async function signOut() {
     setBusy(true);
@@ -183,36 +208,70 @@ export default function JudgeLive({ eventId }: { eventId: string }) {
 
   const batch = view?.attempt;
   const closed = view?.status === "closed";
-  if (closed || (view?.status === "workload_limit" && !batch)) return <main className="wrap max-w-xl! px-1 py-5">
-    <section className="p-6 text-center" role="status">
-      <div className="mx-auto mb-4 flex size-12 items-center justify-center rounded-full bg-orange-100 text-xl font-bold text-orange-800" aria-hidden="true">
-        ✓
-      </div>
-      {error && <p role="alert" className="text-red-800!">{error}</p>}
-      <h1>{closed ? "Judging has ended" : "Congratulations!"}</h1>
-      {!closed && <p className="mt-3">You have met the specified batch limit.</p>}
-      {closed && batch && <p className="mt-3">Your unfinished batch is on hold. Only submitted reviews count.</p>}
-      <p className="mt-2">Thank you so much for volunteering to judge!</p>
-    </section>
+  const workloadComplete = view?.status === "workload_limit" && !batch;
+  const buildingComplete = view?.status === "building_complete" && !batch;
+  if (closed || workloadComplete || buildingComplete) return <main className="wrap max-w-xl! space-y-4 px-1 py-5">
+    <JudgeWorkspace title="Live judging" eventName={view?.event_name} judgeName={view?.judge_name}
+      signOutDisabled={busy} onSignOut={() => void signOut()}>
+        <section className="my-4 rounded-2xl border border-green-200 bg-green-50 p-6 text-center sm:p-8"
+        role="status" aria-live="polite">
+        <div className="mx-auto mb-4 flex size-16 items-center justify-center rounded-full bg-green-100 text-3xl font-bold text-green-700"
+          aria-hidden="true">✓</div>
+        {error && <p role="alert" className="text-red-800!">{error}</p>}
+        {closed ? <>
+          <h2>Congratulations!</h2>
+          <p className="mt-3">The organizer has closed general judging.</p>
+          <p className="mt-2 font-semibold text-green-900">Please stay for final judging and any further instructions.</p>
+          {batch && <p className="mt-3">Your unfinished batch is on hold. Only submitted reviews count.</p>}
+        </> : workloadComplete ? <>
+          <h2>Congratulations!</h2>
+          <p className="mt-3">You’ve met your obligation for general judging.</p>
+          <p className="mt-2 font-semibold text-green-900">Please stay for final judging.</p>
+        </> : <>
+          <h2>Congratulations!</h2>
+          <p className="mt-3">All teams in your building have been sufficiently judged.</p>
+          <p className="mt-2 font-semibold text-green-900">Please stay for final judging.</p>
+          <p className="mt-4 text-slate-700">Feel free to take a break for now. We’ll let you know if we need more judges to help in other buildings.</p>
+        </>}
+      </section>
+    </JudgeWorkspace>
   </main>;
 
   const draftNotes = notes?.batchId === batch?.id ? notes?.value : undefined;
   const noteValue = draftNotes ?? batch?.notes ?? "";
-  const canRequest = !submitPhase && view && !batch && !view.paused && ["ready", "waiting", "awaiting_submissions", "insufficient_teams"].includes(view.status);
+  const waitingForTeams = !submitPhase && !batch && !!view && ["waiting", "awaiting_submissions", "insufficient_teams"].includes(view.status);
+  const canRequest = !submitPhase && view?.status === "ready" && !batch && !view.paused;
+  const waitMessage = view?.status === "insufficient_teams"
+    ? "There aren’t enough eligible teams for a batch right now. Please wait; this screen will update automatically when a batch is available."
+    : view?.status === "awaiting_submissions"
+      ? "Teams are currently being reviewed by other judges. Please wait; this screen will update automatically when a batch is available."
+      : "Eligible teams are currently reserved for other judges. Please wait; this screen will update automatically when a batch is available.";
 
   return <main className="wrap max-w-xl! space-y-4 px-1 py-5">
     <JudgeWorkspace title="Live judging" eventName={view?.event_name} judgeName={view?.judge_name}
       signOutDisabled={busy} onSignOut={view ? () => void signOut() : undefined}>
-      <p role="status">{view ? judgeStatus[view.status] : "Loading judging status…"}
-        {batch && view?.paused && " · Paused after this batch"}</p>
+      {!submitPhase && !waitingForTeams && <p role="status">{view ? judgeStatus[view.status] : "Loading judging status…"}
+        {batch && view?.paused && " · Paused after this batch"}</p>}
+      {!submitPhase && view?.status === "ready" && <p className="text-sm text-slate-600">Good luck and have fun! - The HackPrinceton team</p>}
       {!batch && view?.last_batch_state === "abandoned" && <p>Your previous batch was abandoned by an organizer.</p>}
       {(error || loadError) && <p role="alert" className="text-red-800!">{error || loadError}</p>}
+      {view?.paused && <div className="flex gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-950" role="status">
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-amber-200 text-xl font-bold" aria-hidden="true">!</span>
+        <p>You’ve been paused by an organizer. Please reach out to an organizer if you have any questions.</p>
+      </div>}
       {retry && <button type="button" className="justify-self-start" disabled={busy}
         onClick={() => void save(retry.path, retry.data, retry.submit)}>Retry {retry.submit ? "submission" : "save"}</button>}
       {canRequest && <button type="button" className="primary justify-self-start" disabled={busy}
         onClick={() => void getBatch()}>Get a batch</button>}
     </JudgeWorkspace>
-    {newBatchNotice && <div className="rounded-xl border border-orange-200 bg-orange-50 px-4 py-3 text-orange-950" role="status" aria-live="polite">
+    {waitingForTeams && <section className="flex gap-4 rounded-2xl border border-amber-300 bg-amber-50 p-5 text-amber-950" role="status" aria-live="polite">
+      <div className="flex size-11 shrink-0 items-center justify-center rounded-full bg-amber-200 text-2xl font-bold" aria-hidden="true">!</div>
+      <div>
+        <h2 className="text-lg font-semibold">Waiting for available teams</h2>
+        <p className="mt-1">{waitMessage}</p>
+      </div>
+    </section>}
+    {!submitPhase && newBatchNotice && <div className="rounded-xl border border-orange-200 bg-orange-50 px-4 py-3 text-orange-950" role="status" aria-live="polite">
       <strong>Here’s your next batch!</strong> Batch #{newBatchNotice.number} is ready.
     </div>}
     {submitPhase && <section className="p-5 text-center" role="status" aria-live="polite">
@@ -226,7 +285,8 @@ export default function JudgeLive({ eventId }: { eventId: string }) {
     </section>}
     {!submitPhase && batch && <BatchForm key={batch.id} attempt={batch} progress={retry?.data ?? batch}
       editable={view?.status === "judging"} disabled={busy || !!retry} submitLabel="Submit batch" confirmVisits
-      notes={{ value: noteValue, dirty: noteValue !== batch.notes, onChange: value => setNotes({ batchId: batch.id, value }) }}
+      notes={{ value: noteValue, dirty: noteValue !== batch.notes, autoSave: true,
+        onChange: value => setNotes({ batchId: batch.id, value }) }}
       onSave={(progress, submit = false) => void save(
         base + "/batches/" + batch.id + (submit ? "/submit" : ""), { ...progress, notes: draftNotes }, submit,
       )}/>}

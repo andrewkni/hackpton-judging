@@ -71,7 +71,7 @@ Keep the judge workflow single-column with large controls. Keep organizer action
 - [ ] Each project may enter zero or more sponsor tracks independently. Store each project–sponsor track pair once. Sponsor entries never affect main judge assignments, review counts or scores.
 - [ ] Let organizers download an unranked CSV for each sponsor track containing every submitted project in that track, including projects with incomplete main reviews. Include project names, descriptions and Devpost links. Exclude internal scores, rankings and judge notes. Sponsors choose winners independently and send them directly to organizers. No sponsor judge pairing or winner selection in the app.
 - **Verify** a project in one main track and three sponsor tracks appears once in main judging and once in each relevant sponsor list. Check duplicate rows, conflicting main tracks and projects with no sponsor entries.
-- [ ] Sum submitted placements at 3/2/1 points. Evaluated unranked projects count for zero. Absences and cancelled work contribute no review. Mark incomplete teams and reduced comparison groups, including those caused by absences.
+- [ ] Sum submitted placements at 3/2/1 points. Evaluated unranked projects count for zero. Excuse each team's first submitted absence and count each subsequent absence as a zero-point review. Cancelled work contributes no review. Mark incomplete teams and reduced comparison groups, including those caused by absences.
 - **Verify** three firsts give nine, draft scores stay private, corrections reconcile with both exports and multiple prize rows never multiply a team's score.
 
 ### 8. Testing and deployment
@@ -89,7 +89,7 @@ Lock the event row first for every eligibility or assignment mutation. Recheck p
 | Assign | Reserve all selected teams atomically | No change |
 | Evaluate | Release immediately | Pending counts toward cap only |
 | Mark absent | Hold through submission | No points or review |
-| Submit | Release remaining holds and record absences | Convert pending to submitted once |
+| Submit | Release remaining holds and record absences | Count evaluations and each absence after the first. Repeated absences score zero |
 | Cancel active batch | Release all holds | Remove pending counts, retain completed visit history to prevent repeats |
 
 No timeout releases. Full coverage requires three submitted reviews for each active team. Show outstanding submitted reviews separately from work still available to assign.

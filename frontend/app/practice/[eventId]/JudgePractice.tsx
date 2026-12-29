@@ -9,6 +9,11 @@ import { api, ApiError, request } from "../../../lib/api";
 
 type Practice = { event_status: "setup" | "live" | "closed"; event_name: string; judge_name: string; open: boolean; needs_building: boolean; attempt: Attempt | null };
 
+function freshPracticeView(view: Practice): Practice {
+  if (!view.attempt) return view;
+  return { ...view, attempt: { ...view.attempt, outcomes: view.attempt.projects.map(() => null), ranking: [] } };
+}
+
 export default function JudgePractice({ eventId }: { eventId: string }) {
   const router = useRouter();
   const base = `/${eventId}/practice`;
@@ -17,14 +22,26 @@ export default function JudgePractice({ eventId }: { eventId: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [draft, setDraft] = useState<Progress>();
-  const [retrySubmission, setRetrySubmission] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
+  const [notes, setNotes] = useState("");
+  const [savedNotes, setSavedNotes] = useState("");
+
+  useEffect(() => {
+    if (notes === savedNotes) return;
+    const timer = window.setTimeout(() => setSavedNotes(notes), 700);
+    return () => window.clearTimeout(timer);
+  }, [notes, savedNotes]);
 
   async function load() {
     setBusy(true);
     setError("");
     try {
-      setView(await api<Practice>(base + "/attempt", {}));
+      const updated = await api<Practice>(base + "/attempt", {});
+      setView(freshPracticeView(updated));
       setDraft(undefined);
+      setSubmitted(!!updated.open && !!updated.attempt?.submitted_at);
+      setNotes("");
+      setSavedNotes("");
       setLogin(false);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) setLogin(true);
@@ -40,32 +57,31 @@ export default function JudgePractice({ eventId }: { eventId: string }) {
     if (view?.event_status === "live" || view?.event_status === "closed") router.replace("/judge/live/" + eventId);
   }, [view?.event_status, router, eventId]);
 
-  const waiting = view?.event_status === "setup" && !busy && !login && !draft;
+  const shouldPoll = view?.event_status === "setup" && !busy && !login && (!draft || submitted);
   useEffect(() => {
-    if (!waiting) return;
+    if (!shouldPoll) return;
     let active = true;
     const timer = window.setInterval(async () => {
       try {
         const updated = await api<Practice>(base + "/attempt", {});
-        if (active) setView(updated);
+        if (active) setView(freshPracticeView(updated));
       } catch (err) {
         if (active && err instanceof ApiError && err.status === 401) setLogin(true);
       }
     }, 5000);
     return () => { active = false; window.clearInterval(timer); };
-  }, [base, waiting]);
+  }, [base, shouldPoll]);
 
   async function save(progress: Progress, submit = false) {
     setDraft(progress);
-    setRetrySubmission(submit);
-    setBusy(true);
     setError("");
+    if (!submit) return;
+
+    setBusy(true);
     try {
-      const response = submit
-        ? await api<Practice>(base + "/submit", progress)
-        : await api<Practice>(base + "/attempt", progress, "PATCH");
-      setView(response);
-      setDraft(undefined);
+      const updated = await api<Practice>(base + "/complete", {});
+      setView(freshPracticeView(updated));
+      setSubmitted(!!updated.open && !!updated.attempt?.submitted_at);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) setLogin(true);
       else setError((err as Error).message);
@@ -80,6 +96,9 @@ export default function JudgePractice({ eventId }: { eventId: string }) {
       await request("/api/judge-access/sign-out", {});
       setView(undefined);
       setDraft(undefined);
+      setSubmitted(false);
+      setNotes("");
+      setSavedNotes("");
       setError("");
       setLogin(true);
     } catch (err) {
@@ -97,28 +116,42 @@ export default function JudgePractice({ eventId }: { eventId: string }) {
     </section>
   </main>;
 
+  if (submitted) return <main className="wrap max-w-xl! space-y-4 px-1 py-5">
+    <JudgeWorkspace title="Practice round" eventName={view?.event_name} judgeName={view?.judge_name}
+      signOutDisabled={busy} onSignOut={view ? () => void signOut() : undefined}>
+      <section className="my-8 rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm sm:my-12 sm:p-12"
+        role="status" aria-live="polite">
+        <div className="mx-auto mb-6 flex size-20 items-center justify-center rounded-full bg-green-100 text-5xl font-bold text-green-700"
+          aria-hidden="true">✓</div>
+        <h2>You are all set!</h2>
+        <p className="mt-3 text-lg">You completed the practice round.</p>
+        <p className="mt-2 text-slate-600">Thank you so much for supporting HackPrinceton.</p>
+        <p className="mt-6 text-sm text-slate-600">This page will automatically refresh when live judging begins.</p>
+      </section>
+    </JudgeWorkspace>
+  </main>;
+
   const attempt = view?.attempt;
   const progress = draft ?? attempt;
-  const editable = !!view?.open && !!attempt && !attempt.submitted_at;
+  const editable = !!view?.open && !!attempt && !submitted;
+  const practiceBatch = attempt && { ...attempt, batch_number: attempt.batch_number ?? 1 };
 
   return <main className="wrap max-w-xl! space-y-4 px-1 py-5">
     <JudgeWorkspace title="Practice round" eventName={view?.event_name} judgeName={view?.judge_name}
       signOutDisabled={busy} onSignOut={view ? () => void signOut() : undefined}>
       <p className="mt-3">Practice rankings do not affect live judging.</p>
-      {attempt?.submitted_at && <p className="mt-3 font-semibold text-green-800!" role="status">Practice submitted. You’re done.</p>}
       {view && !view.open && !attempt?.submitted_at && <p className="mt-3">{view.needs_building
         ? "Waiting for your building assignment." : "Practice is closed. This page checks for updates automatically."}</p>}
       {busy && <p className="mt-3" role="status">{draft ? "Saving progress…" : "Loading…"}</p>}
       {error && <p className="mt-3 text-red-800!" role="alert">{error}</p>}
       {(!view?.open || error) && !busy && <div className="mt-3 flex flex-wrap gap-2">
-        {draft && editable && <button type="button" onClick={() => void save(draft, retrySubmission)}>
-          {retrySubmission ? "Retry submission" : "Retry saving"}
-        </button>}
-        <button type="button" onClick={() => void load()}>Reload saved batch</button>
+        <button type="button" onClick={() => void load()}>Reload practice batch</button>
       </div>}
     </JudgeWorkspace>
 
-    {attempt && progress && <BatchForm attempt={attempt} progress={progress} editable={editable}
-      disabled={busy || !!draft} submitLabel="Submit practice" onSave={(progress, submit) => void save(progress, submit)}/>}
+    {practiceBatch && progress && <BatchForm attempt={practiceBatch} progress={progress} editable={editable}
+      disabled={busy} submitLabel="Submit batch" confirmVisits
+      notes={{ value: notes, dirty: notes !== savedNotes, autoSave: true, onChange: setNotes }}
+      onSave={save}/>}
   </main>;
 }

@@ -29,8 +29,12 @@ export default function OrganizerJudgeView({ base, judgeId, judgeName, onClose, 
   const acquiring = useRef(false);
   const revision = useRef(0);
   const editingNotes = useRef(false);
+  const failedNotes = useRef<string | null>(null);
+  const cooldownElapsed = useRef(false);
+  const prefetchedBatch = useRef(false);
+  const cooldownActive = useRef(false);
 
-  async function acquireBatch() {
+  async function acquireBatch(duringCooldown = false) {
     if (acquiring.current) return;
     acquiring.current = true;
     revision.current++;
@@ -41,11 +45,31 @@ export default function OrganizerJudgeView({ base, judgeId, judgeName, onClose, 
       const updated = await api<View>(`${base}/live/judges/${judgeId}/batch`, {});
       setView(updated);
       setNotes(updated.attempt?.notes ?? "");
-      requested.current = updated.status === "waiting" || updated.status === "awaiting_submissions";
+      requested.current = ["waiting", "awaiting_submissions", "insufficient_teams"].includes(updated.status);
+      if (duringCooldown) {
+        prefetchedBatch.current = true;
+        if (cooldownElapsed.current) {
+          cooldownActive.current = false;
+          setSubmitPhase(undefined);
+        }
+      } else {
+        cooldownActive.current = false;
+        setSubmitPhase(undefined);
+      }
     } catch (reason) {
+      requested.current = duringCooldown;
+      if (duringCooldown) {
+        prefetchedBatch.current = true;
+        if (cooldownElapsed.current) {
+          cooldownActive.current = false;
+          setSubmitPhase(undefined);
+        }
+      } else {
+        cooldownActive.current = false;
+        setSubmitPhase(undefined);
+      }
       setError((reason as Error).message);
     } finally {
-      setSubmitPhase(undefined);
       acquiring.current = false;
       setBusy(false);
     }
@@ -60,7 +84,8 @@ export default function OrganizerJudgeView({ base, judgeId, judgeName, onClose, 
       setView(updated);
       setNotes(updated.attempt?.notes ?? "");
       if (updated.attempt || updated.paused) requested.current = false;
-      if (requested.current && updated.status === "ready") void acquireBatch();
+      if (["waiting", "awaiting_submissions", "insufficient_teams"].includes(updated.status)) requested.current = true;
+      if (requested.current && updated.status === "ready") void acquireBatch(cooldownActive.current);
     } catch (reason) {
       if (token === revision.current) setError((reason as Error).message);
     }
@@ -82,8 +107,11 @@ export default function OrganizerJudgeView({ base, judgeId, judgeName, onClose, 
   useEffect(() => {
     if (submitPhase !== "submitted") return;
     const timer = window.setTimeout(() => {
-      setSubmitPhase("fetching");
-      void acquireBatch();
+      cooldownElapsed.current = true;
+      if (prefetchedBatch.current) {
+        cooldownActive.current = false;
+        setSubmitPhase(undefined);
+      } else setSubmitPhase("fetching");
     }, 10000);
     return () => window.clearTimeout(timer);
   }, [submitPhase]);
@@ -104,11 +132,18 @@ export default function OrganizerJudgeView({ base, judgeId, judgeName, onClose, 
       setView(previous => previous ? { ...previous, attempt: submit ? null : updated.attempt, status: updated.status } : previous);
       setNotes(updated.attempt?.notes ?? "");
       editingNotes.current = false;
+      failedNotes.current = null;
       if (submit) {
-        setSubmitPhase(updated.status === "workload_limit" ? undefined : "submitted");
+        const shouldPrefetch = updated.status !== "workload_limit";
+        cooldownElapsed.current = false;
+        prefetchedBatch.current = false;
+        cooldownActive.current = shouldPrefetch;
+        setSubmitPhase(shouldPrefetch ? "submitted" : undefined);
+        if (shouldPrefetch) window.setTimeout(() => void acquireBatch(true), 0);
         onUpdated();
       }
     } catch (reason) {
+      if (notes !== batch.notes) failedNotes.current = notes;
       setError((reason as Error).message);
       if (reason instanceof ApiError && reason.status === 409) editingNotes.current = false;
       acquiring.current = false;
@@ -119,12 +154,28 @@ export default function OrganizerJudgeView({ base, judgeId, judgeName, onClose, 
     }
   }
 
-  if (!ready) return null;
   const attempt = view?.attempt;
   const progress = attempt && {
     outcomes: attempt.outcomes as Outcome[], ranking: attempt.ranking, version: attempt.version,
   };
-  const canWait = view && ["ready", "waiting", "awaiting_submissions", "insufficient_teams"].includes(view.status);
+
+  useEffect(() => {
+    if (!attempt || !progress || notes === attempt.notes || busy || submitPhase ||
+        view?.status !== "judging" || failedNotes.current === notes) return;
+    const timer = window.setTimeout(() => void save(progress, false), 700);
+    return () => window.clearTimeout(timer);
+  }, [attempt, busy, notes, progress, save, submitPhase, view?.status]);
+
+  if (!ready) return null;
+  const waitingForTeams = !submitPhase && !attempt && !!view && ["waiting", "awaiting_submissions", "insufficient_teams"].includes(view.status);
+  const workloadComplete = view?.status === "workload_limit" && !attempt;
+  const buildingComplete = view?.status === "building_complete" && !attempt;
+  const canWait = !submitPhase && view?.status === "ready";
+  const waitMessage = view?.status === "insufficient_teams"
+    ? "There aren’t enough eligible teams for a batch right now. Please wait; this screen will update automatically when a batch is available."
+    : view?.status === "awaiting_submissions"
+      ? "Teams are currently being reviewed by other judges. Please wait; this screen will update automatically when a batch is available."
+      : "Eligible teams are currently reserved for other judges. Please wait; this screen will update automatically when a batch is available.";
 
   return createPortal(<div className="fixed inset-0 z-[100] overflow-y-auto overscroll-contain bg-[#f6f7f9]">
     <header className="sticky top-0 z-20">
@@ -135,18 +186,30 @@ export default function OrganizerJudgeView({ base, judgeId, judgeName, onClose, 
     </header>
     <main className="wrap max-w-xl! space-y-4 px-1 py-5">
       <JudgeWorkspace title="Live judging" eventName={view?.event_name} judgeName={view?.judge_name ?? judgeName}>
-        <p role="status">{view ? judgeStatus[view.status] ?? view.status : "Loading judging status…"}
-          {attempt && view?.paused && " · Paused after this batch"}</p>
+        {!submitPhase && !waitingForTeams && !workloadComplete && !buildingComplete && <p role="status">{view ? judgeStatus[view.status] ?? view.status : "Loading judging status…"}
+          {attempt && view?.paused && " · Paused after this batch"}</p>}
+        {!submitPhase && view?.status === "ready" && <p className="text-sm text-slate-600">Good luck and have fun! - The HackPrinceton team</p>}
         {view?.last_batch_state === "abandoned" && !attempt && <p>Your previous batch was abandoned by an organizer.</p>}
         {(error) && <p role="alert" className="text-red-800!">{error}</p>}
-        {view && canWait && !attempt && !submitPhase && <button type="button" className="primary justify-self-start"
+        {view?.paused && <div className="flex gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-950" role="status">
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-amber-200 text-xl font-bold" aria-hidden="true">!</span>
+          <p>You’ve been paused by an organizer. Please reach out to an organizer if you have any questions.</p>
+        </div>}
+        {view && canWait && !attempt && <button type="button" className="primary justify-self-start"
           disabled={busy || view.paused} onClick={() => {
             requested.current = true;
-            if (view.status === "ready") void acquireBatch();
+            void acquireBatch();
           }}>
-          {view.status === "ready" ? "Get a batch" : "Wait for an available batch"}
+          Get a batch
         </button>}
       </JudgeWorkspace>
+      {waitingForTeams && <section className="flex gap-4 rounded-2xl border border-amber-300 bg-amber-50 p-5 text-amber-950" role="status" aria-live="polite">
+        <div className="flex size-11 shrink-0 items-center justify-center rounded-full bg-amber-200 text-2xl font-bold" aria-hidden="true">!</div>
+        <div>
+          <h2 className="text-lg font-semibold">Waiting for available teams</h2>
+          <p className="mt-1">{waitMessage}</p>
+        </div>
+      </section>}
       {submitPhase && <section className="p-5 text-center" role="status" aria-live="polite">
         <div className="mx-auto mb-3 flex size-12 items-center justify-center rounded-full bg-orange-100 text-xl font-bold text-orange-800">
           {submitPhase === "submitted" ? "✓" : "…"}
@@ -158,15 +221,24 @@ export default function OrganizerJudgeView({ base, judgeId, judgeName, onClose, 
       </section>}
       {!submitPhase && attempt && progress && <BatchForm key={attempt.id} attempt={attempt} progress={progress}
         editable={view?.status === "judging"} disabled={busy} submitLabel="Submit batch for judge" confirmVisits
-        notes={{ value: notes, dirty: notes !== attempt.notes, onChange: value => {
+        notes={{ value: notes, dirty: notes !== attempt.notes, autoSave: true, saving: busy,
+          error: failedNotes.current === notes, onChange: value => {
+          failedNotes.current = null;
           editingNotes.current = value !== attempt.notes;
           setNotes(value);
         } }}
         onSave={(value, submit = false) => void save(value, submit)}/>}
-      {view?.status === "workload_limit" && !attempt && <section className="p-6 text-center" role="status">
-        <div className="mx-auto mb-4 flex size-12 items-center justify-center rounded-full bg-orange-100 text-xl font-bold text-orange-800" aria-hidden="true">✓</div>
-        <h2>Congratulations!</h2><p className="mt-3">You have met the specified batch limit.</p>
-        <p className="mt-2">Thank you so much for volunteering to judge!</p>
+      {(workloadComplete || buildingComplete) && <section className="my-4 rounded-2xl border border-green-200 bg-green-50 p-6 text-center sm:p-8" role="status" aria-live="polite">
+        <div className="mx-auto mb-4 flex size-16 items-center justify-center rounded-full bg-green-100 text-3xl font-bold text-green-700" aria-hidden="true">✓</div>
+        <h2>Congratulations!</h2>
+        {workloadComplete ? <>
+          <p className="mt-3">You’ve met your obligation for general judging.</p>
+          <p className="mt-2 font-semibold text-green-900">Please stay for final judging.</p>
+        </> : <>
+          <p className="mt-3">All teams in your building have been sufficiently judged.</p>
+          <p className="mt-2 font-semibold text-green-900">Please stay for final judging.</p>
+          <p className="mt-4 text-slate-700">Feel free to take a break for now. We’ll let you know if we need more judges to help in other buildings.</p>
+        </>}
       </section>}
     </main>
   </div>, document.body);

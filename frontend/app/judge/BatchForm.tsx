@@ -10,7 +10,10 @@ export default function BatchForm({ attempt, progress, editable, disabled, notes
   progress: Progress;
   editable: boolean;
   disabled: boolean;
-  notes?: { value: string; dirty: boolean; onChange: (value: string) => void };
+  notes?: {
+    value: string; dirty: boolean; onChange: (value: string) => void; onSave?: () => void;
+    autoSave?: boolean; saving?: boolean; error?: boolean;
+  };
   confirmVisits?: boolean;
   submitLabel: string;
   onSave: (progress: Progress, submit?: boolean) => void;
@@ -74,7 +77,7 @@ export default function BatchForm({ attempt, progress, editable, disabled, notes
                 </div>
                 {confirmVisits && pendingVisit?.index === index && <p className="mt-2 text-sm font-medium text-slate-700!" role="status">
                   {pendingVisit.outcome === "absent"
-                    ? "Confirm they are absent. Do not mark absent if the hacker is busy at the table."
+                    ? "Only confirm if the team is absent, not busy presenting. The first absence is excused. Each later absence counts as a review worth 0 points."
                     : "Confirm this evaluation. Saved visit outcomes are final."}
                 </p>}
               </div>}
@@ -86,7 +89,10 @@ export default function BatchForm({ attempt, progress, editable, disabled, notes
         <label htmlFor={notesId}>Notes (optional)</label>
         <textarea id={notesId} className="mt-1.5 w-full" rows={2} maxLength={2000} value={notes.value}
           onChange={event => notes.onChange(event.target.value)}/>
-        <button type="button" className="mt-2" disabled={!notes.dirty} onClick={() => onSave(progress)}>Save notes</button>
+        {notes.autoSave ? <p className="mt-2 text-sm text-slate-600" role="status" aria-live="polite">
+          {notes.error ? "Notes could not be saved. Edit to retry." : notes.saving || notes.dirty ? "Saving notes…" : "Notes saved"}
+        </p> : <button type="button" className="mt-2" disabled={!notes.dirty}
+          onClick={() => notes.onSave ? notes.onSave() : onSave(progress)}>Save notes</button>}
       </section>}
 
       <section className="p-4">

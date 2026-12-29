@@ -82,6 +82,8 @@ class EventBatches:
         self.completed = Counter()
         self.batch_numbers = {}
         self.submitted = Counter()
+        self.absences = defaultdict(list)
+        self.submission_order = {}
         self.pending = Counter()
         self.points = Counter()
         self.held = {}
@@ -99,6 +101,7 @@ class EventBatches:
                 self.active[batch.judge_id] = batch
             if batch.state == "submitted":
                 self.completed[batch.judge_id] += 1
+                self.submission_order[batch.id] = (batch.ended_at or batch.assigned_at, batch.id)
             for visit in batch.visits:
                 if visit.outcome is not None:
                     self.seen[batch.judge_id].add(visit.team_id)
@@ -108,7 +111,10 @@ class EventBatches:
                     self.held[visit.team_id] = visit
                 if visit.outcome == "evaluated" and batch.state == "active":
                     self.pending[visit.team_id] += 1
-                if visit.outcome == "evaluated" and batch.state == "submitted":
+                if batch.state == "submitted" and visit.outcome == "absent":
+                    self.absences[visit.team_id].append(visit)
+                # Submitted absences retain a slot only when they count as a zero.
+                if batch.state == "submitted" and visit.review_slot is not None:
                     self.submitted[visit.team_id] += 1
                     self.points[visit.team_id] += 4 - visit.rank if visit.rank is not None else 0
 
@@ -120,6 +126,35 @@ class EventBatches:
             name = self.teams[team_id].project_name
             raise HTTPException(409, f"{name} has reached its review limit including reserved reviews.")
         return next(slot for slot in range(1, len(occupied) + 2) if slot not in occupied)
+
+    def has_earlier_absence(self, visit: LiveVisit):
+        order = self.submission_order
+        return any(order[v.batch_id] < order[visit.batch_id] for v in self.absences[visit.team_id])
+
+    def correct_slot(self, session: Session, visit: LiveVisit, outcome: str):
+        if outcome == visit.outcome:
+            return
+        others = [v for v in self.absences[visit.team_id] if v.batch_id != visit.batch_id]
+        first_other = min(others, key=lambda v: self.submission_order[v.batch_id], default=None)
+        if outcome == "absent":
+            if self.has_earlier_absence(visit):
+                return
+            # A newly identified first absence displaces the previous first.
+            release = visit
+            charge = first_other
+        elif visit.review_slot is None:
+            # Excuse the next absence unless another historical exemption remains.
+            release = first_other if all(v.review_slot is not None for v in others) else None
+            charge = visit
+        else:
+            return
+        if release is not None:
+            self.slots[visit.team_id].remove(release.review_slot)
+            release.review_slot = None
+            if charge is not None:
+                session.flush()  # Free the unique slot before reusing it.
+        if charge is not None:
+            charge.review_slot = self.next_slot(visit.team_id)
 
     def candidates(self, judge: Judge):
         return [
@@ -285,7 +320,8 @@ def dashboard(event_id: UUID, response: Response, session: Session = Depends(get
             {"id": team.id, "name": team.project_name, "main_track": team.main_track,
              "building": buildings.get(team.building_id),
              "table": team.table_number, "status": team.status, "availability": data.team_availability(team),
-             "submitted": data.submitted[team.id], "pending": data.pending[team.id], "points": data.points[team.id]}
+             "submitted": data.submitted[team.id], "absences": len(data.absences[team.id]),
+             "pending": data.pending[team.id], "points": data.points[team.id]}
             for team in data.teams.values()
         ],
     }
@@ -330,8 +366,9 @@ def batch_details(session: Session, state: EventBatches, batch: LiveBatch):
     return {
         **state.batch_view(batch),
         "judge_name": session.get(Judge, batch.judge_id).name,
+        "prior_absence": [batch.state == "submitted" and state.has_earlier_absence(v) for v in batch.visits],
         "points": [(4 - v.rank if v.rank else 0)
-                   if batch.state == "submitted" and v.outcome == "evaluated" else None for v in batch.visits],
+                   if batch.state == "submitted" and v.review_slot is not None else None for v in batch.visits],
         "history": [
             {"organizer": username or email, "corrected_at": change.corrected_at,
              "reason": change.reason, "before": change.before, "after": change.after}
@@ -364,11 +401,7 @@ def correct_batch(event_id: UUID, batch_id: UUID, data: Correction,
         before = ballot(batch)
         ranks = {position: rank for rank, position in enumerate(data.ranking, start=1)}
         for visit, outcome in zip(batch.visits, data.outcomes, strict=True):
-            if outcome == "absent":
-                visit.review_slot = None
-            elif visit.review_slot is None:
-                # Reservations count too, even before the judge records an outcome.
-                visit.review_slot = state.next_slot(visit.team_id)
+            state.correct_slot(session, visit, outcome)
             visit.outcome = outcome
             visit.rank = ranks.get(visit.position)
         if data.notes is not None:
@@ -503,6 +536,16 @@ def write_batch(event_id: UUID, batch_id: UUID, data: LiveProgress, session: Ses
         if data.version != batch.version:
             raise HTTPException(409, "The batch changed on another device. Reload your saved work.")
         validate_progress(data, batch, submit)
+        # The event lock serializes both judge and organizer submissions.
+        absent_ids = [v.team_id for v, outcome in zip(batch.visits, data.outcomes, strict=True)
+                      if outcome == "absent"]
+        prior_absences = set()
+        if submit and absent_ids:
+            prior_absences = set(session.scalars(
+                select(LiveVisit.team_id).join(LiveBatch, LiveBatch.id == LiveVisit.batch_id)
+                .where(LiveBatch.event_id == event_id, LiveBatch.state == "submitted",
+                       LiveVisit.team_id.in_(absent_ids), LiveVisit.outcome == "absent")
+            ))
         ranks = {position: rank for rank, position in enumerate(data.ranking, start=1)}
         for visit, outcome in zip(batch.visits, data.outcomes, strict=True):
             if visit.outcome is not None and visit.outcome != outcome:
@@ -510,7 +553,7 @@ def write_batch(event_id: UUID, batch_id: UUID, data: LiveProgress, session: Ses
             visit.outcome = outcome
             visit.rank = ranks.get(visit.position)
             visit.held = not submit and outcome != "evaluated"
-            if submit and outcome != "evaluated":
+            if submit and outcome == "absent" and visit.team_id not in prior_absences:
                 visit.review_slot = None
         if data.notes is not None:
             batch.notes = data.notes

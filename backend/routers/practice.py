@@ -163,3 +163,18 @@ def save_progress(event_id: UUID, data: Progress, request: Request,
 def submit_attempt(event_id: UUID, data: Progress, request: Request,
                    session: Session = Depends(get_session)):
     return write_progress(event_id, data, request, session, submit=True)
+
+
+@router.post("/complete")
+def complete_attempt(event_id: UUID, request: Request, session: Session = Depends(get_session)):
+    """Record completion without persisting the practice scores or notes."""
+    with session.begin():
+        event, judge, is_open, attempt = judge_context(session, event_id, request)
+        if attempt is None:
+            raise HTTPException(409, "Open the practice batch first.")
+        if attempt.submitted_at is None:
+            if not is_open:
+                raise HTTPException(409, "This practice round is closed.")
+            attempt.submitted_at = datetime.now(timezone.utc)
+        result = attempt_view(event, judge, is_open, attempt)
+    return result

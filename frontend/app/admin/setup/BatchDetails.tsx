@@ -8,7 +8,7 @@ type Correction = {
 };
 type Details = Attempt & Ballot & {
   judge_name: string; state: "active" | "submitted" | "abandoned"; assigned_at: string;
-  history: Correction[]; points: (number | null)[];
+  history: Correction[]; points: (number | null)[]; prior_absence: boolean[];
 };
 
 function describe(ballot: Ballot, index: number) {
@@ -123,6 +123,7 @@ export default function BatchDetails({ path, onClose, onSaved }: {
             <tbody>{batch.projects.map((project, i) => {
               const place = ballot.ranking.indexOf(i + 1) + 1;
               const outcome = ballot.outcomes[i];
+              const absencePoints = batch.outcomes[i] === "absent" ? batch.points[i] : batch.prior_absence[i] ? 0 : null;
               return <tr key={i}>
                 <td className="min-w-32 whitespace-normal! wrap-anywhere font-semibold">{project.name}</td>
                 <td>{project.table ?? "—"}</td>
@@ -136,7 +137,7 @@ export default function BatchDetails({ path, onClose, onSaved }: {
                   {[1, 2, 3].filter(n => n <= required && n <= draft.ranking.length + 1).map(n =>
                     <option key={n} value={n}>#{n}</option>)}
                 </select> : place ? `#${place}` : "—"}</td>
-                <td>{draft ? outcome === "absent" ? "—" : place ? 4 - place : 0 : batch.points[i] ?? "—"}</td>
+                <td>{draft ? outcome === "absent" ? absencePoints ?? "—" : place ? 4 - place : 0 : batch.points[i] ?? "—"}</td>
               </tr>;
             })}</tbody>
           </table>

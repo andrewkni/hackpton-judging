@@ -14,7 +14,7 @@ type Judge = {
 };
 type Team = {
   id: string; name: string; building: string | null; table: number | null;
-  status: string; availability: string; submitted: number; pending: number; points: number;
+  status: string; availability: string; submitted: number; absences: number; pending: number; points: number;
 };
 type Dashboard = { target_reviews_per_team: number; event_status: string; server_time: string; judges: Judge[]; teams: Team[] };
 type BatchEntry = { id: string; judge_name: string; assigned_at: string; ended_at: string | null;
@@ -279,7 +279,12 @@ export default function LiveDashboard({ base, eventName, eventStatus, onStatusCh
           </tr></thead>
           <tbody className="grid gap-2 lg:table-row-group">
             {teams.map(team => <tr key={team.id} className="grid gap-1 rounded-lg border border-slate-200 p-3 lg:table-row lg:border-0 lg:p-0">
-              <Cell><strong className="block min-w-0" style={{ whiteSpace: "normal", overflowWrap: "anywhere" }}>{team.name}</strong></Cell>
+              <Cell>
+                <strong className="block min-w-0" style={{ whiteSpace: "normal", overflowWrap: "anywhere" }}>{team.name}</strong>
+                {team.absences > 0 && <span className="mt-1 inline-block rounded-md bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900">
+                  {team.absences} {team.absences === 1 ? "absence" : "absences"}
+                </span>}
+              </Cell>
               <Cell label="Building">{team.building ?? "Unassigned"}</Cell>
               <Cell label="Table">{team.table ?? "—"}</Cell>
               <Cell label="Submitted">{team.submitted} / {target}</Cell>
