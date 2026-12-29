@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import BatchForm, { type Attempt, type Outcome, type Progress } from "../../judge/BatchForm";
+import BatchForm, { UnsavedNotes, type Attempt, type Outcome, type Progress } from "../../judge/BatchForm";
 import JudgeWorkspace from "../../judge/JudgeWorkspace";
 import { judgeStatus } from "../../judge/live-status";
 import { api, ApiError } from "../../../lib/api";
@@ -21,6 +21,9 @@ export default function OrganizerJudgeView({ base, judgeId, judgeName, onClose, 
   const endpoint = `${base}/live/judges/${judgeId}/portal`;
   const [view, setView] = useState<View>();
   const [notes, setNotes] = useState("");
+  const [unsavedNotes, setUnsavedNotes] = useState<string>();
+  const [savingNotes, setSavingNotes] = useState(false);
+  const latestNoteEdit = useRef<string | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [submitPhase, setSubmitPhase] = useState<"submitted" | "fetching">();
@@ -83,8 +86,8 @@ export default function OrganizerJudgeView({ base, judgeId, judgeName, onClose, 
       if (token !== revision.current || editingNotes.current) return;
       setView(updated);
       setNotes(updated.attempt?.notes ?? "");
-      if (updated.attempt || updated.paused) requested.current = false;
-      if (["waiting", "awaiting_submissions", "insufficient_teams"].includes(updated.status)) requested.current = true;
+      // Viewing a judge alone must never reserve teams on their behalf.
+      if (updated.attempt || updated.paused || updated.status === "closed") requested.current = false;
       if (requested.current && updated.status === "ready") void acquireBatch(cooldownActive.current);
     } catch (reason) {
       if (token === revision.current) setError((reason as Error).message);
@@ -95,7 +98,6 @@ export default function OrganizerJudgeView({ base, judgeId, judgeName, onClose, 
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     setReady(true);
-    void refreshPortal();
     const stopPolling = pollWhileVisible(refreshPortal, 4000);
     return () => {
       revision.current++;
@@ -116,9 +118,11 @@ export default function OrganizerJudgeView({ base, judgeId, judgeName, onClose, 
     return () => window.clearTimeout(timer);
   }, [submitPhase]);
 
-  async function save(progress: Progress, submit = false) {
+  async function save(progress: Progress, submit = false, notesOnly = false) {
     const batch = view?.attempt;
     if (!batch) return;
+    latestNoteEdit.current = undefined;
+    setSavingNotes(notesOnly);
     setBusy(true);
     setError("");
     revision.current++;
@@ -130,11 +134,13 @@ export default function OrganizerJudgeView({ base, judgeId, judgeName, onClose, 
         path + (submit ? "/submit" : ""), payload, submit ? undefined : "PATCH",
       );
       setView(previous => previous ? { ...previous, attempt: submit ? null : updated.attempt, status: updated.status } : previous);
-      setNotes(updated.attempt?.notes ?? "");
-      editingNotes.current = false;
+      if (latestNoteEdit.current === undefined || latestNoteEdit.current === updated.attempt?.notes) {
+        setNotes(updated.attempt?.notes ?? "");
+        editingNotes.current = false;
+      }
       failedNotes.current = null;
       if (submit) {
-        const shouldPrefetch = updated.status !== "workload_limit";
+        const shouldPrefetch = ["ready", "waiting", "awaiting_submissions", "insufficient_teams"].includes(updated.status);
         cooldownElapsed.current = false;
         prefetchedBatch.current = false;
         cooldownActive.current = shouldPrefetch;
@@ -144,11 +150,17 @@ export default function OrganizerJudgeView({ base, judgeId, judgeName, onClose, 
       }
     } catch (reason) {
       if (notes !== batch.notes) failedNotes.current = notes;
+      if (latestNoteEdit.current === batch.notes) editingNotes.current = false;
       setError((reason as Error).message);
-      if (reason instanceof ApiError && reason.status === 409) editingNotes.current = false;
+      if (reason instanceof ApiError && reason.status === 409) {
+        const draft = latestNoteEdit.current ?? notes;
+        if (draft && draft !== batch.notes) setUnsavedNotes(draft);
+        editingNotes.current = false;
+      }
       acquiring.current = false;
       void refreshPortal();
     } finally {
+      setSavingNotes(false);
       acquiring.current = false;
       setBusy(false);
     }
@@ -162,7 +174,7 @@ export default function OrganizerJudgeView({ base, judgeId, judgeName, onClose, 
   useEffect(() => {
     if (!attempt || !progress || notes === attempt.notes || busy || submitPhase ||
         view?.status !== "judging" || failedNotes.current === notes) return;
-    const timer = window.setTimeout(() => void save(progress, false), 700);
+    const timer = window.setTimeout(() => void save(progress, false, true), 700);
     return () => window.clearTimeout(timer);
   }, [attempt, busy, notes, progress, save, submitPhase, view?.status]);
 
@@ -181,7 +193,10 @@ export default function OrganizerJudgeView({ base, judgeId, judgeName, onClose, 
     <header className="sticky top-0 z-20">
       <div className="wrap flex min-h-16 items-center justify-between gap-3 py-2">
         <span className="text-lg font-bold tracking-tight">HackPrinceton Judging</span>
-        <button type="button" disabled={busy} onClick={onClose}>Back to dashboard</button>
+        <button type="button" disabled={busy || (editingNotes.current && failedNotes.current === null)}
+          onClick={() => {
+            if (!editingNotes.current || window.confirm("Discard unsaved notes?")) onClose();
+          }}>Back to dashboard</button>
       </div>
     </header>
     <main className="wrap max-w-xl! space-y-4 px-1 py-5">
@@ -203,6 +218,7 @@ export default function OrganizerJudgeView({ base, judgeId, judgeName, onClose, 
           Get a batch
         </button>}
       </JudgeWorkspace>
+      <UnsavedNotes value={unsavedNotes} dismiss={() => setUnsavedNotes(undefined)}/>
       {waitingForTeams && <section className="flex gap-4 rounded-2xl border border-amber-300 bg-amber-50 p-5 text-amber-950" role="status" aria-live="polite">
         <div className="flex size-11 shrink-0 items-center justify-center rounded-full bg-amber-200 text-2xl font-bold" aria-hidden="true">!</div>
         <div>
@@ -221,10 +237,11 @@ export default function OrganizerJudgeView({ base, judgeId, judgeName, onClose, 
       </section>}
       {!submitPhase && attempt && progress && <BatchForm key={attempt.id} attempt={attempt} progress={progress}
         editable={view?.status === "judging"} disabled={busy} submitLabel="Submit batch for judge" confirmVisits
-        notes={{ value: notes, dirty: notes !== attempt.notes, autoSave: true, saving: busy,
+        notes={{ value: notes, dirty: notes !== attempt.notes, autoSave: true, saving: savingNotes,
           error: failedNotes.current === notes, onChange: value => {
+          latestNoteEdit.current = value;
           failedNotes.current = null;
-          editingNotes.current = value !== attempt.notes;
+          editingNotes.current = savingNotes || value !== attempt.notes;
           setNotes(value);
         } }}
         onSave={(value, submit = false) => void save(value, submit)}/>}

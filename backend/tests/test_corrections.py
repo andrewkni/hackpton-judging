@@ -2,6 +2,32 @@ from test_live import check_in, tables
 from test_practice import rehearsal
 
 
+def test_repeated_absences_and_correction_of_first_absence(rehearsal):
+    r = rehearsal
+    live = r.base + "/live"
+    clients = [r.judge(r.alice), check_in(r, "Second")[1], check_in(r, "Third")[1]]
+    assert r.issue(r.brad).is_success
+    assert r.owner.post(live + "/start").is_success
+    sixth = next(t for t in r.owner.get(r.base + "/teams").json() if t["table_number"] == 6)
+    assert r.owner.post(live + "/teams/" + sixth["id"] + "/pause", json={"paused": True}).is_success
+    logs = []
+    for index, client in enumerate(clients):
+        batch = client.post(live + "/judge/batch").json()["attempt"]
+        logs.append(live + "/batch-log/" + batch["id"])
+        data = {"version": 0, "outcomes": ["absent"] * 5, "ranking": []}
+        path = live + "/judge/batches/" + batch["id"] + "/submit"
+        assert client.post(path, json=data).is_success
+        assert client.post(path, json=data).is_success
+        rows = r.owner.get(live + "/dashboard").json()["teams"]
+        assert all((t["absences"], t["submitted"], t["points"]) == (index + 1, index, 0)
+                   for t in rows if t["table"] != 6)
+        assert r.owner.get(logs[-1]).json()["points"] == [None if index == 0 else 0] * 5
+    edit = {"version": 1, "outcomes": ["evaluated"] * 5, "ranking": [1, 2, 3]}
+    assert r.owner.patch(logs[0], json=edit).is_success
+    assert r.owner.get(logs[1]).json()["points"] == [None] * 5
+    assert r.owner.get(logs[2]).json()["points"] == [0] * 5
+
+
 def test_correct_closed_batch_and_history(rehearsal):
     r = rehearsal
     judge = r.judge(r.alice)

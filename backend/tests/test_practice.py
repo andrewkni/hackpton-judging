@@ -278,6 +278,20 @@ def test_readiness_counts_active_teams_and_keeps_events_unchanged(rehearsal):
     assert closed["blockers"] == closed["warnings"] == []
 
 
+def test_practice_completion_survives_reload_without_scores(rehearsal):
+    r = rehearsal
+    judge = r.judge(r.alice)
+    assert r.owner.post(r.practice + "/organizer", json={"open": True}).is_success
+    initial = judge.post(r.practice + "/attempt").json()["attempt"]
+    result = judge.post(r.practice + "/complete").json()
+    assert result["attempt"]["submitted_at"]
+    assert result["attempt"] == initial | {"submitted_at": result["attempt"]["submitted_at"]}
+    assert judge.post(r.practice + "/complete").json() == result
+    assert judge.post(r.practice + "/attempt").json() == result
+    rows = r.owner.get(r.practice + "/organizer").json()["judges"]
+    assert next(row for row in rows if row["id"] == r.alice)["progress"] == "submitted"
+
+
 def test_practice_snapshot_resume_and_scoring_isolation(rehearsal):
     r = rehearsal
     live = r.owner.get(r.base + "/teams").json()

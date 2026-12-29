@@ -5,6 +5,15 @@ export type Project = { name: string; table: number | null; room: string | null;
 export type Progress = { outcomes: Outcome[]; ranking: number[]; version: number };
 export type Attempt = Progress & { projects: Project[]; submitted_at: string | null; batch_number?: number };
 
+export function UnsavedNotes({ value, dismiss }: { value?: string; dismiss: () => void }) {
+  if (!value) return null;
+  return <section className="space-y-2 p-4" role="alert">
+    <p>The batch changed before your notes could be saved. Copy any text you want to keep.</p>
+    <textarea aria-label="Unsaved notes" className="w-full" readOnly value={value}/>
+    <button type="button" onClick={dismiss}>Dismiss</button>
+  </section>;
+}
+
 export default function BatchForm({ attempt, progress, editable, disabled, notes, confirmVisits = false, submitLabel, onSave }: {
   attempt: Attempt;
   progress: Progress;
@@ -38,7 +47,7 @@ export default function BatchForm({ attempt, progress, editable, disabled, notes
     onSave({ outcomes, ranking, version: progress.version });
   }
 
-  return <fieldset disabled={disabled || !editable} className="grid min-w-0 gap-4">
+  return <fieldset disabled={!editable} className="grid min-w-0 gap-4">
       <section className="p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2>Visits</h2>
@@ -62,14 +71,14 @@ export default function BatchForm({ attempt, progress, editable, disabled, notes
               <div className="mt-2">
                 <div className="flex gap-2">
                   {confirmVisits && pendingVisit?.index === index ? <>
-                    <button type="button" aria-label={`Confirm ${pendingVisit.outcome} · ${project.name}`}
+                    <button type="button" disabled={disabled} aria-label={`Confirm ${pendingVisit.outcome} · ${project.name}`}
                       className={pendingVisit.outcome === "evaluated" ? "primary" : "border-red-300! bg-red-50! text-red-800! hover:border-red-500!"}
                       onClick={() => recordVisit(index, pendingVisit.outcome)}>
                       Confirm {pendingVisit.outcome}
                     </button>
-                    <button type="button" aria-label={`Cancel confirmation · ${project.name}`}
+                    <button type="button" disabled={disabled} aria-label={`Cancel confirmation · ${project.name}`}
                       onClick={() => setPendingVisit(undefined)}>Cancel</button>
-                  </> : (["evaluated", "absent"] as const).map(outcome => <button type="button" key={outcome}
+                  </> : (["evaluated", "absent"] as const).map(outcome => <button type="button" disabled={disabled} key={outcome}
                     aria-label={`${outcome === "evaluated" ? "Evaluated" : "Absent"} · ${project.name}`}
                     aria-pressed={progress.outcomes[index] === outcome}
                     className={progress.outcomes[index] === outcome ? "primary" : ""}
@@ -88,10 +97,10 @@ export default function BatchForm({ attempt, progress, editable, disabled, notes
       {notes && <section className="p-4">
         <label htmlFor={notesId}>Notes (optional)</label>
         <textarea id={notesId} className="mt-1.5 w-full" rows={2} maxLength={2000} value={notes.value}
-          onChange={event => notes.onChange(event.target.value)}/>
+          disabled={disabled && !notes.saving} onChange={event => notes.onChange(event.target.value)}/>
         {notes.autoSave ? <p className="mt-2 text-sm text-slate-600" role="status" aria-live="polite">
-          {notes.error ? "Notes could not be saved. Edit to retry." : notes.saving || notes.dirty ? "Saving notes…" : "Notes saved"}
-        </p> : <button type="button" className="mt-2" disabled={!notes.dirty}
+          {notes.error ? "Notes could not be saved." : notes.saving || notes.dirty ? "Saving notes…" : "Notes saved"}
+        </p> : <button type="button" className="mt-2" disabled={disabled || !notes.dirty}
           onClick={() => notes.onSave ? notes.onSave() : onSave(progress)}>Save notes</button>}
       </section>}
 
@@ -103,7 +112,7 @@ export default function BatchForm({ attempt, progress, editable, disabled, notes
         <div className="mt-3 grid gap-3">
           {Array.from({ length: finishedVisits ? rankCount : 0 }, (_, index) =>
             <label key={index}>Place {index + 1}
-              <select value={ranked[index] ?? ""} disabled={index > ranked.length} onChange={event => {
+              <select value={ranked[index] ?? ""} disabled={disabled || index > ranked.length} onChange={event => {
                 const selected = Number(event.target.value);
                 const ranking = [...ranked];
                 if (selected) ranking[index] = selected;
@@ -117,7 +126,7 @@ export default function BatchForm({ attempt, progress, editable, disabled, notes
             </label>)}
         </div>
         {editable && <button type="button" className="primary mt-4 w-full"
-          disabled={!finishedVisits || ranked.length !== rankCount}
+          disabled={disabled || !finishedVisits || ranked.length !== rankCount}
           onClick={() => onSave({ outcomes: progress.outcomes, ranking: ranked, version: progress.version }, true)}>
           {submitLabel}
         </button>}

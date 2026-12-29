@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import BatchForm, { type Attempt, type Progress } from "../../judge/BatchForm";
 import JudgeWorkspace from "../../judge/JudgeWorkspace";
 import { api, ApiError, request } from "../../../lib/api";
+import { pollWhileVisible } from "../../../lib/polling";
 
 type Practice = { event_status: "setup" | "live" | "closed"; event_name: string; judge_name: string; open: boolean; needs_building: boolean; attempt: Attempt | null };
 
@@ -22,7 +23,7 @@ export default function JudgePractice({ eventId }: { eventId: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [draft, setDraft] = useState<Progress>();
-  const [submitted, setSubmitted] = useState(false);
+  const submitted = !!view?.attempt?.submitted_at;
   const [notes, setNotes] = useState("");
   const [savedNotes, setSavedNotes] = useState("");
 
@@ -39,7 +40,6 @@ export default function JudgePractice({ eventId }: { eventId: string }) {
       const updated = await api<Practice>(base + "/attempt", {});
       setView(freshPracticeView(updated));
       setDraft(undefined);
-      setSubmitted(!!updated.open && !!updated.attempt?.submitted_at);
       setNotes("");
       setSavedNotes("");
       setLogin(false);
@@ -57,11 +57,11 @@ export default function JudgePractice({ eventId }: { eventId: string }) {
     if (view?.event_status === "live" || view?.event_status === "closed") router.replace("/judge/live/" + eventId);
   }, [view?.event_status, router, eventId]);
 
-  const shouldPoll = view?.event_status === "setup" && !busy && !login && (!draft || submitted);
+  const shouldPoll = view?.event_status === "setup" && !busy && !login;
   useEffect(() => {
     if (!shouldPoll) return;
     let active = true;
-    const timer = window.setInterval(async () => {
+    const stop = pollWhileVisible(async () => {
       try {
         const updated = await api<Practice>(base + "/attempt", {});
         if (active) setView(freshPracticeView(updated));
@@ -69,7 +69,7 @@ export default function JudgePractice({ eventId }: { eventId: string }) {
         if (active && err instanceof ApiError && err.status === 401) setLogin(true);
       }
     }, 5000);
-    return () => { active = false; window.clearInterval(timer); };
+    return () => { active = false; stop(); };
   }, [base, shouldPoll]);
 
   async function save(progress: Progress, submit = false) {
@@ -81,7 +81,6 @@ export default function JudgePractice({ eventId }: { eventId: string }) {
     try {
       const updated = await api<Practice>(base + "/complete", {});
       setView(freshPracticeView(updated));
-      setSubmitted(!!updated.open && !!updated.attempt?.submitted_at);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) setLogin(true);
       else setError((err as Error).message);
@@ -96,7 +95,6 @@ export default function JudgePractice({ eventId }: { eventId: string }) {
       await request("/api/judge-access/sign-out", {});
       setView(undefined);
       setDraft(undefined);
-      setSubmitted(false);
       setNotes("");
       setSavedNotes("");
       setError("");
@@ -149,7 +147,7 @@ export default function JudgePractice({ eventId }: { eventId: string }) {
       </div>}
     </JudgeWorkspace>
 
-    {practiceBatch && progress && <BatchForm attempt={practiceBatch} progress={progress} editable={editable}
+    {editable && practiceBatch && progress && <BatchForm attempt={practiceBatch} progress={progress} editable={editable}
       disabled={busy} submitLabel="Submit batch" confirmVisits
       notes={{ value: notes, dirty: notes !== savedNotes, autoSave: true, onChange: setNotes }}
       onSave={save}/>}

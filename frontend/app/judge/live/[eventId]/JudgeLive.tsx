@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { api, ApiError, request } from "../../../../lib/api";
-import BatchForm, { type Attempt, type Progress } from "../../BatchForm";
+import BatchForm, { UnsavedNotes, type Attempt, type Progress } from "../../BatchForm";
 import JudgeWorkspace from "../../JudgeWorkspace";
 import { judgeStatus } from "../../live-status";
 import { pollWhileVisible } from "../../../../lib/polling";
@@ -24,10 +24,13 @@ export default function JudgeLive({ eventId }: { eventId: string }) {
   const [loadError, setLoadError] = useState("");
   const [signedOut, setSignedOut] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [savingNotes, setSavingNotes] = useState(false);
   const [requested, setRequested] = useState(false);
   const [submitPhase, setSubmitPhase] = useState<"submitted" | "fetching">();
   const [retry, setRetry] = useState<{ path: string; data: LiveProgress; submit: boolean }>();
   const [notes, setNotes] = useState<{ batchId: string; value: string }>();
+  const [unsavedNotes, setUnsavedNotes] = useState<string>();
+  const latestNotes = useRef<string | undefined>(undefined);
   const viewRef = useRef<View | undefined>(undefined);
   const hasLoadedView = useRef(false);
   const cooldownElapsed = useRef(false);
@@ -35,6 +38,14 @@ export default function JudgeLive({ eventId }: { eventId: string }) {
   const [newBatchNotice, setNewBatchNotice] = useState<{ id: string; number: number }>();
 
   const receiveView = useCallback((updated: View, announceNewBatch = false) => {
+    if (updated.status === "closed" || updated.attempt?.id !== viewRef.current?.attempt?.id) {
+      if (latestNotes.current && latestNotes.current !== viewRef.current?.attempt?.notes) {
+        setUnsavedNotes(latestNotes.current);
+      }
+      setRetry(undefined);
+      setNotes(undefined);
+      latestNotes.current = undefined;
+    }
     if (updated.status === "closed") {
       setRequested(false);
       setSubmitPhase(undefined);
@@ -95,10 +106,10 @@ export default function JudgeLive({ eventId }: { eventId: string }) {
   }, [base, busy, editingNotes, eventId, receiveView, router, signedOut]);
 
   useEffect(() => {
-    if (!newBatchNotice) return;
+    if (!newBatchNotice || submitPhase) return;
     const timer = window.setTimeout(() => setNewBatchNotice(undefined), 6000);
     return () => window.clearTimeout(timer);
-  }, [newBatchNotice]);
+  }, [newBatchNotice, submitPhase]);
 
   const getBatch = useCallback(async (duringCooldown = false) => {
     setBusy(true);
@@ -139,18 +150,20 @@ export default function JudgeLive({ eventId }: { eventId: string }) {
     }
   }, [view, busy, requested, signedOut, submitPhase, getBatch]);
 
-  const save = useCallback(async (path: string, data: LiveProgress, submit: boolean) => {
+  const save = useCallback(async (path: string, data: LiveProgress, submit: boolean, notesOnly = false) => {
+    setSavingNotes(notesOnly);
     setBusy(true);
     setError("");
     try {
       const updated = await api<View>(path, data, submit ? undefined : "PATCH");
+      if (latestNotes.current === data.notes) latestNotes.current = undefined;
       receiveView(updated);
       setRetry(undefined);
       setNotes(previous => previous?.value === data.notes ? undefined : previous);
       if (submit) {
         setRequested(false);
         setNewBatchNotice(undefined);
-        const shouldPrefetch = updated.status !== "workload_limit";
+        const shouldPrefetch = ["ready", "waiting", "awaiting_submissions", "insufficient_teams"].includes(updated.status);
         cooldownElapsed.current = false;
         prefetchedBatch.current = false;
         setSubmitPhase(shouldPrefetch ? "submitted" : undefined);
@@ -158,6 +171,10 @@ export default function JudgeLive({ eventId }: { eventId: string }) {
       }
     } catch (error) {
       if (error instanceof ApiError && error.status === 409) {
+        if (latestNotes.current && latestNotes.current !== viewRef.current?.attempt?.notes) {
+          setUnsavedNotes(latestNotes.current);
+        }
+        latestNotes.current = undefined;
         setRetry(undefined);
         setNotes(undefined);
         setRequested(false);
@@ -172,6 +189,7 @@ export default function JudgeLive({ eventId }: { eventId: string }) {
         failed(error);
       }
     } finally {
+      setSavingNotes(false);
       setBusy(false);
     }
   }, [base, failed, getBatch, receiveView]);
@@ -183,7 +201,7 @@ export default function JudgeLive({ eventId }: { eventId: string }) {
     const timer = window.setTimeout(() => {
       void save(base + "/batches/" + batch.id, {
         outcomes: batch.outcomes, ranking: batch.ranking, version: batch.version, notes: notes.value,
-      }, false);
+      }, false, true);
     }, 700);
     return () => window.clearTimeout(timer);
   }, [base, busy, notes, retry, save, view]);
@@ -207,6 +225,7 @@ export default function JudgeLive({ eventId }: { eventId: string }) {
   </section></main>;
 
   const batch = view?.attempt;
+  const recoveredDraft = <UnsavedNotes value={unsavedNotes} dismiss={() => setUnsavedNotes(undefined)}/>;
   const closed = view?.status === "closed";
   const workloadComplete = view?.status === "workload_limit" && !batch;
   const buildingComplete = view?.status === "building_complete" && !batch;
@@ -235,6 +254,7 @@ export default function JudgeLive({ eventId }: { eventId: string }) {
         </>}
       </section>
     </JudgeWorkspace>
+    {recoveredDraft}
   </main>;
 
   const draftNotes = notes?.batchId === batch?.id ? notes?.value : undefined;
@@ -249,7 +269,7 @@ export default function JudgeLive({ eventId }: { eventId: string }) {
 
   return <main className="wrap max-w-xl! space-y-4 px-1 py-5">
     <JudgeWorkspace title="Live judging" eventName={view?.event_name} judgeName={view?.judge_name}
-      signOutDisabled={busy} onSignOut={view ? () => void signOut() : undefined}>
+      signOutDisabled={busy || (!!editingNotes && !retry)} onSignOut={view ? () => void signOut() : undefined}>
       {!submitPhase && !waitingForTeams && <p role="status">{view ? judgeStatus[view.status] : "Loading judging status…"}
         {batch && view?.paused && " · Paused after this batch"}</p>}
       {!submitPhase && view?.status === "ready" && <p className="text-sm text-slate-600">Good luck and have fun! - The HackPrinceton team</p>}
@@ -264,6 +284,7 @@ export default function JudgeLive({ eventId }: { eventId: string }) {
       {canRequest && <button type="button" className="primary justify-self-start" disabled={busy}
         onClick={() => void getBatch()}>Get a batch</button>}
     </JudgeWorkspace>
+    {recoveredDraft}
     {waitingForTeams && <section className="flex gap-4 rounded-2xl border border-amber-300 bg-amber-50 p-5 text-amber-950" role="status" aria-live="polite">
       <div className="flex size-11 shrink-0 items-center justify-center rounded-full bg-amber-200 text-2xl font-bold" aria-hidden="true">!</div>
       <div>
@@ -271,7 +292,7 @@ export default function JudgeLive({ eventId }: { eventId: string }) {
         <p className="mt-1">{waitMessage}</p>
       </div>
     </section>}
-    {!submitPhase && newBatchNotice && <div className="rounded-xl border border-orange-200 bg-orange-50 px-4 py-3 text-orange-950" role="status" aria-live="polite">
+    {!submitPhase && newBatchNotice && newBatchNotice.id === batch?.id && <div className="rounded-xl border border-orange-200 bg-orange-50 px-4 py-3 text-orange-950" role="status" aria-live="polite">
       <strong>Here’s your next batch!</strong> Batch #{newBatchNotice.number} is ready.
     </div>}
     {submitPhase && <section className="p-5 text-center" role="status" aria-live="polite">
@@ -285,8 +306,13 @@ export default function JudgeLive({ eventId }: { eventId: string }) {
     </section>}
     {!submitPhase && batch && <BatchForm key={batch.id} attempt={batch} progress={retry?.data ?? batch}
       editable={view?.status === "judging"} disabled={busy || !!retry} submitLabel="Submit batch" confirmVisits
-      notes={{ value: noteValue, dirty: noteValue !== batch.notes, autoSave: true,
-        onChange: value => setNotes({ batchId: batch.id, value }) }}
+      notes={{ value: noteValue, dirty: noteValue !== batch.notes, autoSave: true, saving: savingNotes,
+        error: !!retry && noteValue !== batch.notes,
+        onChange: value => {
+          const reverted = !savingNotes && value === batch.notes;
+          latestNotes.current = reverted ? undefined : value;
+          setNotes(reverted ? undefined : { batchId: batch.id, value });
+        } }}
       onSave={(progress, submit = false) => void save(
         base + "/batches/" + batch.id + (submit ? "/submit" : ""), { ...progress, notes: draftNotes }, submit,
       )}/>}
