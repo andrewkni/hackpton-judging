@@ -52,6 +52,8 @@ html:has(.setup-workspace) { scrollbar-gutter: stable; }
   animation: setup-step-enter 180ms ease-out both;
 }
 
+.route-transition { animation: setup-step-enter 220ms ease-out both; }
+
 .login-background-slide {
   animation: login-background-cycle 36s ease-in-out infinite both;
   background-position: center 48%;
@@ -73,7 +75,7 @@ html:has(.setup-workspace) { scrollbar-gutter: stable; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .setup-content, .admin-page { animation: none; }
+  .setup-content, .admin-page, .route-transition { animation: none; }
   .login-background-slide { animation: none; opacity: 0; }
   .login-background-slide:first-child { opacity: 1; }
 }

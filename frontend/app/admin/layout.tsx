@@ -18,7 +18,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       <img src="/images/skateboard.png" alt="" className="absolute bottom-5 left-5 hidden h-40 w-60 -rotate-6 object-cover opacity-25 [object-position:center_50%] md:block xl:bottom-8 xl:left-8 xl:h-48 xl:w-72"/>
       <img src="/images/coffeetiger.png" alt="" className="absolute bottom-5 right-5 hidden w-40 rotate-3 opacity-[0.16] md:block xl:bottom-8 xl:right-8 xl:w-52"/>
     </div>
-    <header className="sticky top-0 z-20">
+    <header className="fixed inset-x-0 top-0 z-20">
       <div className="wrap flex min-h-18 flex-wrap items-center justify-between gap-x-3 pt-2 md:pt-0">
         <Link href="/admin/setup" className="flex items-center gap-2 text-base font-bold tracking-tight sm:text-xl">
           <img src="/images/hackprinceton-logo.png" width="40" height="40" alt="" className="h-9 w-9 object-contain sm:h-10 sm:w-10"/>
@@ -34,6 +34,6 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         <button type="button" onClick={signOut}>Sign out</button>
       </div>
     </header>
-    {children}
+    <div className="pt-28 md:pt-18">{children}</div>
   </>}</OrganizerGate>;
 }

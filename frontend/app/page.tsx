@@ -16,7 +16,7 @@ export default function Home() {
         style={{ backgroundImage: `url("${image}")`, animationDelay: `${index * 6}s` }}/>) }
       <div className="login-background-shade absolute inset-0"/>
     </div>
-    <section className="login-card relative z-10 w-[min(92%,36rem)] p-7 sm:p-10">
+    <section className="login-card route-transition relative z-10 w-[min(92%,36rem)] p-7 sm:p-10">
       <img src="/images/hackprinceton-logo.png" width="56" height="56" alt="" className="mb-4"/>
       <h1>HackPrinceton Judging</h1>
       <p className="mt-3">Set up your hackathon, check in judges, and run judging from one workspace.</p>

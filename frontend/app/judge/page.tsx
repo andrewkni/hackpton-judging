@@ -28,7 +28,7 @@ export default function JudgeSignIn() {
   }
 
   return <main className="wrap py-8">
-    <section className="mx-auto max-w-md p-5">
+    <section className="route-transition mx-auto max-w-md p-5">
       <h1>Judge sign-in</h1>
       <p className="mt-2">Enter the event ID and the personal code you received at check-in.</p>
       <form className="mt-4 grid gap-4" onSubmit={signIn} autoComplete="off">
