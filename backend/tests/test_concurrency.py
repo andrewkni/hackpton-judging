@@ -20,7 +20,7 @@ from test_practice import rehearsal
 @pytest.fixture(autouse=True)
 def isolate_requests(monkeypatch):
     # The usual test transaction hides uncommitted fixtures from other connections.
-    for name in ("APP_ORIGIN", "ORGANIZER_ONLY_USERNAME"):
+    for name in ("APP_ORIGIN",):
         monkeypatch.delenv(name, raising=False)
     schema = "race_" + uuid4().hex
     isolated = create_engine(engine.url, connect_args={"options": f"-csearch_path={schema} -clock_timeout=5000"})

@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from auth import app_origin, check_app_origin, require_organizer
 from database import get_session
 from models.organizer import Organizer, OrganizerSession
-from organizer_security import ORGANIZER_COOKIE, PASSWORD_MAXIMUM, only_organizer_username, token_digest, verify_password
+from organizer_security import ORGANIZER_COOKIE, PASSWORD_MAXIMUM, token_digest, verify_password
 
 router = APIRouter(prefix="/api/organizer-accounts", tags=["Organizer accounts"])
 SESSION_TIME = timedelta(hours=12)
@@ -64,8 +64,7 @@ def login(data: Login, request: Request, response: Response, session: Session = 
     with session.begin():
         field = Organizer.email if "@" in identifier else Organizer.username
         account = session.scalar(select(Organizer).where(field == identifier).with_for_update())
-        allowed = only_organizer_username()
-        if not account or not account.is_owner or not account.password_hash or (allowed and account.username != allowed):
+        if not account or not account.is_owner or not account.password_hash:
             raise HTTPException(401, "Username, email, or password is incorrect.")
         if account.retry_after:
             if account.retry_after > now:

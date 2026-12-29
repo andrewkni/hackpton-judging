@@ -7,7 +7,7 @@ from main import app
 
 @pytest.fixture(autouse=True)
 def isolate_requests(monkeypatch):
-    for name in ("APP_ORIGIN", "ORGANIZER_ONLY_USERNAME"):
+    for name in ("APP_ORIGIN",):
         monkeypatch.delenv(name, raising=False)
     with engine.connect() as connection:
         transaction = connection.begin()

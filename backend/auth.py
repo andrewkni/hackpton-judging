@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from database import get_session
 from models.organizer import Organizer, OrganizerEvent, OrganizerSession
-from organizer_security import ORGANIZER_COOKIE, only_organizer_username, token_digest
+from organizer_security import ORGANIZER_COOKIE, token_digest
 
 
 @dataclass(frozen=True)
@@ -43,8 +43,7 @@ def require_organizer(request: Request, session: Session = Depends(get_session))
             .where(Organizer.is_owner, OrganizerSession.digest == token_digest(token),
                    OrganizerSession.expires_at > datetime.now(timezone.utc))
         )
-        allowed = only_organizer_username()
-        if account is None or (allowed and account.username != allowed):
+        if account is None:
             raise HTTPException(401, "Your organizer session expired. Sign in again.")
         events = frozenset(session.scalars(select(OrganizerEvent.event_id)
                                           .where(OrganizerEvent.organizer_id == account.id)))

@@ -1,15 +1,10 @@
 import hashlib
 import hmac
-import os
 import secrets
 
 ORGANIZER_COOKIE = "organizer_session"
 PASSWORD_MINIMUM = 15
 PASSWORD_MAXIMUM = 128
-
-
-def only_organizer_username() -> str | None:
-    return os.getenv("ORGANIZER_ONLY_USERNAME", "").strip().lower() or None
 
 
 def password_hash(password: str) -> str:

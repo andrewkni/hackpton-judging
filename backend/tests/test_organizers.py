@@ -21,14 +21,14 @@ def browser():
     return TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 50000))
 
 
-def run_owner_command(monkeypatch, password, username=USERNAME):
+def run_owner_command(monkeypatch, password):
     @contextmanager
     def begin():
         with contextmanager(app.dependency_overrides[get_session])() as session:
             with session.begin():
                 yield session
 
-    inputs = iter((OWNER, username))
+    inputs = iter((OWNER, USERNAME))
     monkeypatch.setattr(create_owner, "input", lambda _: next(inputs), raising=False)
     monkeypatch.setattr(create_owner, "getpass", lambda _: password)
     monkeypatch.setattr(create_owner, "SessionLocal", SimpleNamespace(begin=begin))
@@ -49,7 +49,7 @@ def test_terminal_owner_can_sign_in_and_reset_password(monkeypatch):
     assert client.post("/api/events", json={"name": "New event"}).status_code == 201
 
     replacement = "new event owner passphrase"
-    run_owner_command(monkeypatch, replacement, username="")
+    run_owner_command(monkeypatch, replacement)
     assert client.get("/api/events").status_code == 401
     assert client.post("/api/organizer-accounts/login", json=credentials).status_code == 401
     assert client.post("/api/organizer-accounts/login", json=credentials | {"password": replacement}).is_success

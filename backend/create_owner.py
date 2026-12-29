@@ -10,7 +10,7 @@ from database import SessionLocal
 from models.organizer import Organizer, OrganizerEvent, OrganizerSession
 from models.venue import Event
 from sqlalchemy.dialects.postgresql import insert
-from organizer_security import PASSWORD_MAXIMUM, PASSWORD_MINIMUM, only_organizer_username, password_hash
+from organizer_security import PASSWORD_MAXIMUM, PASSWORD_MINIMUM, password_hash
 
 
 def main():
@@ -18,8 +18,8 @@ def main():
         email = TypeAdapter(EmailStr).validate_python(input("Owner email: ").strip()).lower()
     except ValidationError as exc:
         raise SystemExit("Enter a valid email.") from exc
-    username = only_organizer_username() or input("Owner username (optional): ").strip().lower()
-    if username and not re.fullmatch(r"[a-z0-9_][a-z0-9_.-]{2,31}", username):
+    username = input("Owner username: ").strip().lower()
+    if not re.fullmatch(r"[a-z0-9_][a-z0-9_.-]{2,31}", username):
         raise SystemExit("Use 3–32 letters, digits, underscores, periods or hyphens for the username.")
     password = getpass("Owner password: ")
     if not PASSWORD_MINIMUM <= len(password) <= PASSWORD_MAXIMUM:
