@@ -47,7 +47,7 @@ A successful import replaces the current event’s project roster, sponsor entri
 
 ## Organizer account
 
-From the activated backend environment, run `alembic upgrade head`, then `python create_owner.py`. Enter your email, an optional username, and a password. Sign in on `/admin/setup` with your username or email and password. To reset the password, rerun the command with the same email. This signs out the owner's existing sessions.
+From the activated backend environment, run `alembic upgrade head`, then `python create_owner.py`. Enter your email, username, and password. Sign in on `/admin/setup` with your username or email and password. To reset the password, rerun the command with the same email and username. This signs out the owner's existing sessions.
 
 Set `APP_ORIGIN` in `backend/.env` to the exact browser address. Use HTTPS when the app is shared outside localhost.
 
