@@ -12,7 +12,7 @@ from database import engine, get_session
 from main import app
 from models import Base
 from models.live import LiveBatch, LiveVisit
-from routers.live import EventBatches
+from routers import live as live_routes
 from test_live import add_tables, check_in, tables
 from test_practice import rehearsal
 
@@ -74,12 +74,12 @@ def test_concurrent_reservations_and_retries(live):
 def test_failure_after_flush_releases_every_reservation(live, isolate_requests, monkeypatch):
     base, alice, _ = live
 
-    def fail(self, judge):
-        assert judge.id in self.active
+    def fail(session, event, judge, batch):
+        assert batch.id and batch.judge_id == judge.id
         raise RuntimeError("simulated failure after flush")
 
     with monkeypatch.context() as patch:
-        patch.setattr(EventBatches, "judge_view", fail)
+        patch.setattr(live_routes, "active_view", fail)
         with pytest.raises(RuntimeError, match="simulated failure"):
             alice.post(base + "/judge/batch")
     with Session(isolate_requests) as session:

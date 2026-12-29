@@ -1,6 +1,6 @@
 # Local performance checks
 
-[Performance plan and targets](../performance/PLAN.md) · [Phase 4 before and after](phase4.md)
+[Performance plan and targets](../performance/PLAN.md) · [Polling and drafts](phase4.md) · [Assignment and submission](phase4c.md)
 
 See the [workload guide](../performance/README.md) for commands, timing profiles,
 and result files. These checks exercise one local FastAPI worker with the native

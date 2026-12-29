@@ -1,7 +1,7 @@
 # Judging performance plan
 
-**Phase 4A and 4B are implemented.** See the [matched short runs](../docs/phase4.md)
-for early results. The [full baseline](README.md#full-baseline) remains open.
+**Phase 4A through 4C are implemented.** See the early results for
+[polling and drafts](../docs/phase4.md) and [assignment and submission](../docs/phase4c.md). The [full baseline](README.md#full-baseline) remains open.
 Use revision `8360925` for the pre-optimization comparison.
 
 The reference event has 331 projects in one building, 90 judges, and 15
@@ -69,8 +69,8 @@ successful request. Measure how long the judge waits for work independently.
   edits to different batches and reject stale writes to the same batch.
 - [ ] Compare repeated realistic runs with the original revision. Confirm that
   gains exceed normal variation and check for regressions on waiting judges.
-- [ ] **4C.** Profile assignment and submission contention before shortening
-  their exclusive event locks. Preserve reservation and scoring guarantees.
+- [x] **4C.** Shorten assignment and submission lock duration by querying
+  building availability and eligible history. Verify reservations and scores.
 - [ ] **4D.** Reduce repeated dashboard aggregation and eligibility work.
 - [ ] **4E.** Evaluate incremental state or caching if rebuilding event data
   still dominates.

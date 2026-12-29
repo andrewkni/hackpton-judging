@@ -1,0 +1,501 @@
+category,metric,statistic,late_before,late_after,burst_before,burst_after
+HTTP,Acquire batch,failures,0,0,0,0
+HTTP,Acquire batch,p50,190,27,510,510
+HTTP,Acquire batch,p95,410,69,900,800
+HTTP,Acquire batch,p99,420,73.72,955.952,820
+HTTP,Acquire batch,requests,60,59,90,90
+HTTP,Acquire batch,response_bytes,23894,23752,49950,49952
+HTTP,Acquire batch,rps,0.998,0.983,1.499,1.499
+HTTP,Aggregated,failures,0,0,0,0
+HTTP,Aggregated,p50,40,18,93,74
+HTTP,Aggregated,p95,180,95,860,780
+HTTP,Aggregated,p99,350,140,950,820
+HTTP,Aggregated,requests,1020,1020,180,180
+HTTP,Aggregated,response_bytes,9010488,9014200,56520,56522
+HTTP,Aggregated,rps,16.97,16.99,2.998,2.998
+HTTP,Autosave notes,failures,0,0,,
+HTTP,Autosave notes,p50,16,15,,
+HTTP,Autosave notes,p95,75,60,,
+HTTP,Autosave notes,p99,110,69,,
+HTTP,Autosave notes,requests,135,135,,
+HTTP,Autosave notes,response_bytes,107595,107595,,
+HTTP,Autosave notes,rps,2.246,2.249,,
+HTTP,Batch log,failures,0,0,,
+HTTP,Batch log,p50,28,19,,
+HTTP,Batch log,p95,85,61.866,,
+HTTP,Batch log,p99,85,61.866,,
+HTTP,Batch log,requests,12,12,,
+HTTP,Batch log,response_bytes,1557285,1559226,,
+HTTP,Batch log,rps,0.2,0.2,,
+HTTP,Dashboard,failures,0,0,,
+HTTP,Dashboard,p50,110,93,,
+HTTP,Dashboard,p95,170,130,,
+HTTP,Dashboard,p99,250,140,,
+HTTP,Dashboard,requests,78,78,,
+HTTP,Dashboard,response_bytes,6866686,6869057,,
+HTTP,Dashboard,rps,1.298,1.299,,
+HTTP,Judge login,failures,0,0,0,0
+HTTP,Judge login,p50,99,56,40,40
+HTTP,Judge login,p95,340,140,89,70
+HTTP,Judge login,p99,636.431,210,95.579,78.66
+HTTP,Judge login,requests,43,43,90,90
+HTTP,Judge login,response_bytes,3139,3139,6570,6570
+HTTP,Judge login,rps,0.715,0.716,1.499,1.499
+HTTP,Judge portal,failures,0,0,,
+HTTP,Judge portal,p50,65,34,,
+HTTP,Judge portal,p95,130,35,,
+HTTP,Judge portal,p99,130,35,,
+HTTP,Judge portal,requests,6,6,,
+HTTP,Judge portal,response_bytes,2306,2306,,
+HTTP,Judge portal,rps,0.1,0.1,,
+HTTP,Judge status,failures,0,0,,
+HTTP,Judge status,p50,43,16,,
+HTTP,Judge status,p95,150,73,,
+HTTP,Judge status,p99,170,93,,
+HTTP,Judge status,requests,515,516,,
+HTTP,Judge status,response_bytes,196952,196494,,
+HTTP,Judge status,rps,8.568,8.595,,
+HTTP,Judges,failures,0,0,,
+HTTP,Judges,p50,11.794,15.593,,
+HTTP,Judges,p95,11.794,15.593,,
+HTTP,Judges,p99,11.794,15.593,,
+HTTP,Judges,requests,1,1,,
+HTTP,Judges,response_bytes,16291,16291,,
+HTTP,Judges,rps,0.017,0.017,,
+HTTP,Organizer login,failures,0,0,,
+HTTP,Organizer login,p50,320,210,,
+HTTP,Organizer login,p95,380,260,,
+HTTP,Organizer login,p99,380,260,,
+HTTP,Organizer login,requests,7,7,,
+HTTP,Organizer login,response_bytes,126,126,,
+HTTP,Organizer login,rps,0.116,0.117,,
+HTTP,Save visit,failures,0,0,,
+HTTP,Save visit,p50,16,16,,
+HTTP,Save visit,p95,81,65,,
+HTTP,Save visit,p99,110,78,,
+HTTP,Save visit,requests,135,135,,
+HTTP,Save visit,response_bytes,108567,108567,,
+HTTP,Save visit,rps,2.246,2.249,,
+HTTP,Submit ranking,failures,0,0,,
+HTTP,Submit ranking,p50,47,20,,
+HTTP,Submit ranking,p95,120,72,,
+HTTP,Submit ranking,p99,128.304,88.751,,
+HTTP,Submit ranking,requests,27,27,,
+HTTP,Submit ranking,response_bytes,3845,3845,,
+HTTP,Submit ranking,rps,0.449,0.45,,
+HTTP,Teams,failures,0,0,,
+HTTP,Teams,p50,130.283,18.956,,
+HTTP,Teams,p95,130.283,18.956,,
+HTTP,Teams,p99,130.283,18.956,,
+HTTP,Teams,requests,1,1,,
+HTTP,Teams,response_bytes,123802,123802,,
+HTTP,Teams,rps,0.017,0.017,,
+Resources,active,mean,0.077,0.0,0.0,0.0
+Resources,active,peak,1,0,0,0
+Resources,api_cpu,mean,41.695,21.013,3.616,3.217
+Resources,api_cpu,peak,114.57,57.744,27.408,23.021
+Resources,api_mib,mean,193.811,267.451,101.431,106.567
+Resources,api_mib,peak,372.125,366.547,108.328,107.984
+Resources,batch response / insufficient_teams,count,1,1,,
+Resources,batch response / judging,count,27,27,66,66
+Resources,batch response / waiting,count,32,31,24,24
+Resources,connections,mean,4.615,4.615,4.615,4.615
+Resources,connections,peak,5,5,5,5
+Resources,db_cpu,mean,8.434,7.258,3.982,3.732
+Resources,db_cpu,peak,15.42,14.37,8.13,7.29
+Resources,db_mib,mean,97.038,96.738,177.046,94.229
+Resources,db_mib,peak,104.0,99.38,180.2,97.39
+Resources,lock_waiters,mean,0.0,0.0,0.0,0.0
+Resources,lock_waiters,peak,0,0,0,0
+Resources,locust_cpu,mean,2.633,2.316,0.65,0.666
+Resources,locust_cpu,peak,8.798,6.194,4.796,4.995
+Resources,locust_mib,mean,57.724,50.677,53.737,60.669
+Resources,locust_mib,peak,63.016,63.484,66.703,66.609
+Resources,new submissions,count,27,27,0,0
+Resources,oldest_wait_ms,mean,0.0,0.0,0.0,0.0
+Resources,oldest_wait_ms,peak,0.0,0.0,0.0,0.0
+Resources,waiting at stop,count,43,43,24,24
+Server,assign / active_view_ms,count,,27,,66
+Server,assign / active_view_ms,p50,,1.058,,0.894
+Server,assign / active_view_ms,p95,,2.331,,1.015
+Server,assign / active_view_ms,sum,,31.429,,61.818
+Server,assign / availability_ms,count,,59,,90
+Server,assign / availability_ms,p50,,4.734,,3.385
+Server,assign / availability_ms,p95,,7.639,,4.044
+Server,assign / availability_ms,sum,,298.47,,328.932
+Server,assign / checkout_ms,count,60,59,90,90
+Server,assign / checkout_ms,p50,0.705,0.511,231.651,222.519
+Server,assign / checkout_ms,p95,21.659,2.196,255.199,273.239
+Server,assign / checkout_ms,sum,334.346,43.729,16571.995,16090.118
+Server,assign / commit_ms,count,60,59,90,90
+Server,assign / commit_ms,p50,0.688,0.345,0.307,0.279
+Server,assign / commit_ms,p95,3.597,1.324,0.393,0.455
+Server,assign / commit_ms,sum,72.827,27.526,28.432,27.099
+Server,assign / eligibility_ms,count,60,59,90,90
+Server,assign / eligibility_ms,p50,0.751,0.298,0.244,0.26
+Server,assign / eligibility_ms,p95,0.881,0.642,0.328,0.315
+Server,assign / eligibility_ms,sum,56.046,20.779,22.163,22.669
+Server,assign / flush_ms,count,27,27,66,66
+Server,assign / flush_ms,p50,3.753,2.139,1.318,1.225
+Server,assign / flush_ms,p95,53.817,3.072,2.539,2.043
+Server,assign / flush_ms,sum,319.303,56.886,101.046,91.384
+Server,assign / lock_held_ms,count,60,59,90,90
+Server,assign / lock_held_ms,p50,36.555,10.27,9.201,8.879
+Server,assign / lock_held_ms,p95,140.261,17.439,16.586,11.463
+Server,assign / lock_held_ms,sum,3414.756,609.435,918.99,793.738
+Server,assign / lock_query_ms,count,60,59,90,90
+Server,assign / lock_query_ms,p50,30.683,7.351,129.313,126.071
+Server,assign / lock_query_ms,p95,308.913,52.868,153.941,165.251
+Server,assign / lock_query_ms,sum,6671.799,879.373,11545.697,10354.338
+Server,assign / prepare_ms,count,27,27,66,66
+Server,assign / prepare_ms,p50,0.631,1.993,0.189,1.496
+Server,assign / prepare_ms,p95,0.783,2.976,0.282,2.156
+Server,assign / prepare_ms,sum,16.646,53.721,12.337,99.963
+Server,assign / rebuild_ms,count,60,,90,
+Server,assign / rebuild_ms,p50,28.798,,5.692,
+Server,assign / rebuild_ms,p95,106.039,,9.251,
+Server,assign / rebuild_ms,sum,2609.405,,603.893,
+Server,assign / request_ms,count,60,59,90,90
+Server,assign / request_ms,p50,182.347,20.069,492.65,497.018
+Server,assign / request_ms,p95,384.032,67.446,883.418,789.327
+Server,assign / request_ms,sum,10987.273,1651.081,44357.445,42781.604
+Server,assign / selector_ms,count,27,27,66,66
+Server,assign / selector_ms,p50,0.333,0.198,0.101,0.104
+Server,assign / selector_ms,p95,0.807,0.241,0.109,0.113
+Server,assign / selector_ms,sum,15.809,5.176,6.322,6.662
+Server,assign / sql_count,count,60,59,90,90
+Server,assign / sql_count,p50,4.0,5,6.0,9.0
+Server,assign / sql_count,p95,6,9,6,9
+Server,assign / sql_count,sum,294,403,492,714
+Server,assign / sql_ms,count,60,59,90,90
+Server,assign / sql_ms,p50,119.075,13.445,132.581,130.391
+Server,assign / sql_ms,p95,329.962,59.909,157.095,169.956
+Server,assign / sql_ms,sum,8300.327,1217.436,11831.175,10756.285
+Server,assign / transaction_ms,count,60,59,90,90
+Server,assign / transaction_ms,p50,148.833,18.203,382.914,330.098
+Server,assign / transaction_ms,p95,380.074,65.577,412.109,412.667
+Server,assign / transaction_ms,sum,10436.356,1543.416,29050.305,27251.758
+Server,batch_log / checkout_ms,count,12,12,,
+Server,batch_log / checkout_ms,p50,1.374,1.119,,
+Server,batch_log / checkout_ms,p95,22.702,12.939,,
+Server,batch_log / checkout_ms,sum,54.852,36.317,,
+Server,batch_log / commit_ms,count,12,12,,
+Server,batch_log / commit_ms,p50,0.468,0.355,,
+Server,batch_log / commit_ms,p95,5.287,0.756,,
+Server,batch_log / commit_ms,sum,14.733,5.021,,
+Server,batch_log / request_ms,count,12,12,,
+Server,batch_log / request_ms,p50,26.271,18.597,,
+Server,batch_log / request_ms,p95,98.148,61.667,,
+Server,batch_log / request_ms,sum,516.581,316.087,,
+Server,batch_log / sql_count,count,12,12,,
+Server,batch_log / sql_count,p50,5.0,5.0,,
+Server,batch_log / sql_count,p95,5,5,,
+Server,batch_log / sql_count,sum,60,60,,
+Server,batch_log / sql_ms,count,12,12,,
+Server,batch_log / sql_ms,p50,7.011,5.368,,
+Server,batch_log / sql_ms,p95,60.045,35.548,,
+Server,batch_log / sql_ms,sum,187.776,128.329,,
+Server,batch_log / transaction_ms,count,12,12,,
+Server,batch_log / transaction_ms,p50,24.382,17.638,,
+Server,batch_log / transaction_ms,p95,96.999,56.771,,
+Server,batch_log / transaction_ms,sum,466.789,284.517,,
+Server,dashboard / checkout_ms,count,78,78,,
+Server,dashboard / checkout_ms,p50,1.895,1.769,,
+Server,dashboard / checkout_ms,p95,6.899,5.606,,
+Server,dashboard / checkout_ms,sum,211.625,185.246,,
+Server,dashboard / commit_ms,count,78,78,,
+Server,dashboard / commit_ms,p50,0.727,0.689,,
+Server,dashboard / commit_ms,p95,3.549,3.495,,
+Server,dashboard / commit_ms,sum,77.705,67.07,,
+Server,dashboard / eligibility_ms,count,78,78,,
+Server,dashboard / eligibility_ms,p50,25.825,19.188,,
+Server,dashboard / eligibility_ms,p95,37.808,29.336,,
+Server,dashboard / eligibility_ms,sum,2241.446,1578.476,,
+Server,dashboard / rebuild_ms,count,78,78,,
+Server,dashboard / rebuild_ms,p50,32.307,33.375,,
+Server,dashboard / rebuild_ms,p95,78.155,62.42,,
+Server,dashboard / rebuild_ms,sum,2991.871,2663.905,,
+Server,dashboard / request_ms,count,78,78,,
+Server,dashboard / request_ms,p50,109.603,91.812,,
+Server,dashboard / request_ms,p95,175.158,122.423,,
+Server,dashboard / request_ms,sum,9146.747,6963.623,,
+Server,dashboard / sql_count,count,78,78,,
+Server,dashboard / sql_count,p50,7.0,7.0,,
+Server,dashboard / sql_count,p95,7,7,,
+Server,dashboard / sql_count,sum,546,546,,
+Server,dashboard / sql_ms,count,78,78,,
+Server,dashboard / sql_ms,p50,15.732,14.423,,
+Server,dashboard / sql_ms,p95,63.703,35.862,,
+Server,dashboard / sql_ms,sum,1776.055,1285.493,,
+Server,dashboard / transaction_ms,count,78,78,,
+Server,dashboard / transaction_ms,p50,108.081,86.868,,
+Server,dashboard / transaction_ms,p95,166.416,115.748,,
+Server,dashboard / transaction_ms,sum,8872.273,6661.86,,
+Server,get_judges / checkout_ms,count,1,1,,
+Server,get_judges / checkout_ms,p50,0.902,0.995,,
+Server,get_judges / checkout_ms,p95,0.902,0.995,,
+Server,get_judges / checkout_ms,sum,0.902,0.995,,
+Server,get_judges / commit_ms,count,1,1,,
+Server,get_judges / commit_ms,p50,0.398,0.291,,
+Server,get_judges / commit_ms,p95,0.398,0.291,,
+Server,get_judges / commit_ms,sum,0.398,0.291,,
+Server,get_judges / request_ms,count,1,1,,
+Server,get_judges / request_ms,p50,11.7,26.779,,
+Server,get_judges / request_ms,p95,11.7,26.779,,
+Server,get_judges / request_ms,sum,11.7,26.779,,
+Server,get_judges / sql_count,count,1,1,,
+Server,get_judges / sql_count,p50,4,4,,
+Server,get_judges / sql_count,p95,4,4,,
+Server,get_judges / sql_count,sum,4,4,,
+Server,get_judges / sql_ms,count,1,1,,
+Server,get_judges / sql_ms,p50,3.157,6.373,,
+Server,get_judges / sql_ms,p95,3.157,6.373,,
+Server,get_judges / sql_ms,sum,3.157,6.373,,
+Server,get_judges / transaction_ms,count,1,1,,
+Server,get_judges / transaction_ms,p50,9.849,23.455,,
+Server,get_judges / transaction_ms,p95,9.849,23.455,,
+Server,get_judges / transaction_ms,sum,9.849,23.455,,
+Server,get_teams / checkout_ms,count,1,1,,
+Server,get_teams / checkout_ms,p50,1.802,0.628,,
+Server,get_teams / checkout_ms,p95,1.802,0.628,,
+Server,get_teams / checkout_ms,sum,1.802,0.628,,
+Server,get_teams / commit_ms,count,1,1,,
+Server,get_teams / commit_ms,p50,0.729,0.245,,
+Server,get_teams / commit_ms,p95,0.729,0.245,,
+Server,get_teams / commit_ms,sum,0.729,0.245,,
+Server,get_teams / request_ms,count,1,1,,
+Server,get_teams / request_ms,p50,139.837,18.563,,
+Server,get_teams / request_ms,p95,139.837,18.563,,
+Server,get_teams / request_ms,sum,139.837,18.563,,
+Server,get_teams / sql_count,count,1,1,,
+Server,get_teams / sql_count,p50,5,5,,
+Server,get_teams / sql_count,p95,5,5,,
+Server,get_teams / sql_count,sum,5,5,,
+Server,get_teams / sql_ms,count,1,1,,
+Server,get_teams / sql_ms,p50,23.999,3.606,,
+Server,get_teams / sql_ms,p95,23.999,3.606,,
+Server,get_teams / sql_ms,sum,23.999,3.606,,
+Server,get_teams / transaction_ms,count,1,1,,
+Server,get_teams / transaction_ms,p50,58.561,11.791,,
+Server,get_teams / transaction_ms,p95,58.561,11.791,,
+Server,get_teams / transaction_ms,sum,58.561,11.791,,
+Server,judge_view / active_view_ms,count,189,188,,
+Server,judge_view / active_view_ms,p50,2.22,1.828,,
+Server,judge_view / active_view_ms,p95,6.462,3.825,,
+Server,judge_view / active_view_ms,sum,576.203,387.098,,
+Server,judge_view / availability_ms,count,,328,,
+Server,judge_view / availability_ms,p50,,6.729,,
+Server,judge_view / availability_ms,p95,,22.473,,
+Server,judge_view / availability_ms,sum,,2944.419,,
+Server,judge_view / checkout_ms,count,515,516,,
+Server,judge_view / checkout_ms,p50,0.901,0.885,,
+Server,judge_view / checkout_ms,p95,10.158,11.261,,
+Server,judge_view / checkout_ms,sum,1140.272,1177.767,,
+Server,judge_view / eligibility_ms,count,326,328,,
+Server,judge_view / eligibility_ms,p50,0.401,0.327,,
+Server,judge_view / eligibility_ms,p95,0.437,0.541,,
+Server,judge_view / eligibility_ms,sum,132.83,117.411,,
+Server,judge_view / rebuild_ms,count,326,,,
+Server,judge_view / rebuild_ms,p50,32.705,,,
+Server,judge_view / rebuild_ms,p95,92.596,,,
+Server,judge_view / rebuild_ms,sum,14638.652,,,
+Server,judge_view / request_ms,count,515,516,,
+Server,judge_view / request_ms,p50,39.868,15.43,,
+Server,judge_view / request_ms,p95,150.34,74.012,,
+Server,judge_view / request_ms,sum,28132.001,11522.316,,
+Server,judge_view / sql_count,count,515,516,,
+Server,judge_view / sql_count,p50,5,5.0,,
+Server,judge_view / sql_count,p95,5,5,,
+Server,judge_view / sql_count,sum,2386,2392,,
+Server,judge_view / sql_ms,count,515,516,,
+Server,judge_view / sql_ms,p50,9.012,7.308,,
+Server,judge_view / sql_ms,p95,89.161,45.286,,
+Server,judge_view / sql_ms,sum,12425.18,5716.512,,
+Server,judge_view / transaction_ms,count,515,516,,
+Server,judge_view / transaction_ms,p50,37.124,13.325,,
+Server,judge_view / transaction_ms,p95,135.139,65.501,,
+Server,judge_view / transaction_ms,sum,25480.128,9824.667,,
+Server,login / checkout_ms,count,7,7,,
+Server,login / checkout_ms,p50,24.985,20.253,,
+Server,login / checkout_ms,p95,53.658,54.121,,
+Server,login / checkout_ms,sum,155.508,127.702,,
+Server,login / commit_ms,count,7,7,,
+Server,login / commit_ms,p50,3.069,0.387,,
+Server,login / commit_ms,p95,13.183,0.684,,
+Server,login / commit_ms,sum,34.878,3.119,,
+Server,login / flush_ms,count,7,7,,
+Server,login / flush_ms,p50,4.82,0.654,,
+Server,login / flush_ms,p95,20.569,4.073,,
+Server,login / flush_ms,sum,48.444,8.916,,
+Server,login / request_ms,count,7,7,,
+Server,login / request_ms,p50,320.437,205.801,,
+Server,login / request_ms,p95,378.404,251.289,,
+Server,login / request_ms,sum,2303.639,1478.382,,
+Server,login / sql_count,count,7,7,,
+Server,login / sql_count,p50,3,3,,
+Server,login / sql_count,p95,3,3,,
+Server,login / sql_count,sum,21,21,,
+Server,login / sql_ms,count,7,7,,
+Server,login / sql_ms,p50,17.78,7.031,,
+Server,login / sql_ms,p95,29.888,15.973,,
+Server,login / sql_ms,sum,115.471,57.678,,
+Server,login / transaction_ms,count,7,7,,
+Server,login / transaction_ms,p50,308.33,201.904,,
+Server,login / transaction_ms,p95,365.525,249.21,,
+Server,login / transaction_ms,sum,2221.7,1449.447,,
+Server,organizer_judge_portal / active_view_ms,count,2,2,,
+Server,organizer_judge_portal / active_view_ms,p50,17.601,2.198,,
+Server,organizer_judge_portal / active_view_ms,p95,33.394,2.86,,
+Server,organizer_judge_portal / active_view_ms,sum,35.201,4.395,,
+Server,organizer_judge_portal / availability_ms,count,,4,,
+Server,organizer_judge_portal / availability_ms,p50,,11.021,,
+Server,organizer_judge_portal / availability_ms,p95,,12.081,,
+Server,organizer_judge_portal / availability_ms,sum,,43.195,,
+Server,organizer_judge_portal / checkout_ms,count,6,6,,
+Server,organizer_judge_portal / checkout_ms,p50,2.889,2.345,,
+Server,organizer_judge_portal / checkout_ms,p95,18.603,3.905,,
+Server,organizer_judge_portal / checkout_ms,sum,33.618,15.02,,
+Server,organizer_judge_portal / commit_ms,count,6,6,,
+Server,organizer_judge_portal / commit_ms,p50,0.564,0.848,,
+Server,organizer_judge_portal / commit_ms,p95,6.482,2.059,,
+Server,organizer_judge_portal / commit_ms,sum,9.438,5.957,,
+Server,organizer_judge_portal / eligibility_ms,count,4,4,,
+Server,organizer_judge_portal / eligibility_ms,p50,0.402,0.77,,
+Server,organizer_judge_portal / eligibility_ms,p95,0.403,0.841,,
+Server,organizer_judge_portal / eligibility_ms,sum,1.601,3.139,,
+Server,organizer_judge_portal / rebuild_ms,count,4,,,
+Server,organizer_judge_portal / rebuild_ms,p50,33.249,,,
+Server,organizer_judge_portal / rebuild_ms,p95,95.468,,,
+Server,organizer_judge_portal / rebuild_ms,sum,189.781,,,
+Server,organizer_judge_portal / request_ms,count,6,6,,
+Server,organizer_judge_portal / request_ms,p50,61.291,31.321,,
+Server,organizer_judge_portal / request_ms,p95,137.273,33.008,,
+Server,organizer_judge_portal / request_ms,sum,409.87,164.704,,
+Server,organizer_judge_portal / sql_count,count,6,6,,
+Server,organizer_judge_portal / sql_count,p50,7.0,7.0,,
+Server,organizer_judge_portal / sql_count,p95,7,7,,
+Server,organizer_judge_portal / sql_count,sum,40,40,,
+Server,organizer_judge_portal / sql_ms,count,6,6,,
+Server,organizer_judge_portal / sql_ms,p50,15.108,12.383,,
+Server,organizer_judge_portal / sql_ms,p95,93.364,13.512,,
+Server,organizer_judge_portal / sql_ms,sum,178.018,66.296,,
+Server,organizer_judge_portal / transaction_ms,count,6,6,,
+Server,organizer_judge_portal / transaction_ms,p50,51.273,29.211,,
+Server,organizer_judge_portal / transaction_ms,p95,135.422,30.865,,
+Server,organizer_judge_portal / transaction_ms,sum,353.526,150.608,,
+Server,redeem_code / checkout_ms,count,43,43,90,90
+Server,redeem_code / checkout_ms,p50,21.021,19.776,11.587,19.174
+Server,redeem_code / checkout_ms,p95,53.963,58.933,51.708,37.634
+Server,redeem_code / checkout_ms,sum,896.317,960.7,1431.284,1371.132
+Server,redeem_code / commit_ms,count,43,43,90,90
+Server,redeem_code / commit_ms,p50,1.523,0.519,0.347,0.349
+Server,redeem_code / commit_ms,p95,21.7,2.128,1.015,0.843
+Server,redeem_code / commit_ms,sum,242.682,36.884,39.045,38.25
+Server,redeem_code / flush_ms,count,43,43,90,90
+Server,redeem_code / flush_ms,p50,0.97,0.72,0.533,0.518
+Server,redeem_code / flush_ms,p95,19.737,2.683,0.983,1.601
+Server,redeem_code / flush_ms,sum,148.389,46.642,51.876,57.186
+Server,redeem_code / request_ms,count,43,43,90,90
+Server,redeem_code / request_ms,p50,97.214,51.76,34.743,34.834
+Server,redeem_code / request_ms,p95,337.272,139.929,85.324,65.91
+Server,redeem_code / request_ms,sum,5051.593,2736.03,3508.776,3269.227
+Server,redeem_code / sql_count,count,43,43,90,90
+Server,redeem_code / sql_count,p50,5,5,5.0,5.0
+Server,redeem_code / sql_count,p95,5,5,5,5
+Server,redeem_code / sql_count,sum,215,215,450,450
+Server,redeem_code / sql_ms,count,43,43,90,90
+Server,redeem_code / sql_ms,p50,32.206,21.341,15.491,13.348
+Server,redeem_code / sql_ms,p95,288.598,101.281,31.099,29.864
+Server,redeem_code / sql_ms,sum,3372.763,1391.803,1491.722,1299.566
+Server,redeem_code / transaction_ms,count,43,43,90,90
+Server,redeem_code / transaction_ms,p50,84.158,43.575,31.375,29.611
+Server,redeem_code / transaction_ms,p95,322.67,130.636,77.043,57.837
+Server,redeem_code / transaction_ms,sum,4616.597,2467.368,3117.97,2862.595
+Server,save / active_view_ms,count,270,270,,
+Server,save / active_view_ms,p50,2.123,2.06,,
+Server,save / active_view_ms,p95,6.547,4.764,,
+Server,save / active_view_ms,sum,889.698,785.506,,
+Server,save / checkout_ms,count,270,270,,
+Server,save / checkout_ms,p50,1.017,1.011,,
+Server,save / checkout_ms,p95,3.359,2.573,,
+Server,save / checkout_ms,sum,405.423,354.332,,
+Server,save / commit_ms,count,270,270,,
+Server,save / commit_ms,p50,0.67,0.593,,
+Server,save / commit_ms,p95,6.823,2.177,,
+Server,save / commit_ms,sum,427.795,279.863,,
+Server,save / flush_ms,count,270,270,,
+Server,save / flush_ms,p50,1.51,1.455,,
+Server,save / flush_ms,p95,7.101,4.408,,
+Server,save / flush_ms,sum,607.129,571.956,,
+Server,save / lock_held_ms,count,270,270,,
+Server,save / lock_held_ms,p50,8.725,8.227,,
+Server,save / lock_held_ms,p95,47.581,36.87,,
+Server,save / lock_held_ms,sum,3566.575,3137.865,,
+Server,save / lock_query_ms,count,270,270,,
+Server,save / lock_query_ms,p50,1.745,1.552,,
+Server,save / lock_query_ms,p95,12.119,8.728,,
+Server,save / lock_query_ms,sum,891.309,684.037,,
+Server,save / request_ms,count,270,270,,
+Server,save / request_ms,p50,13.992,13.598,,
+Server,save / request_ms,p95,79.231,58.861,,
+Server,save / request_ms,sum,5896.912,5014.145,,
+Server,save / sql_count,count,270,270,,
+Server,save / sql_count,p50,6.5,6.5,,
+Server,save / sql_count,p95,7,7,,
+Server,save / sql_count,sum,1755,1755,,
+Server,save / sql_ms,count,270,270,,
+Server,save / sql_ms,p50,7.266,6.725,,
+Server,save / sql_ms,p95,53.765,43.283,,
+Server,save / sql_ms,sum,3259.284,2759.499,,
+Server,save / transaction_ms,count,270,270,,
+Server,save / transaction_ms,p50,12.43,11.635,,
+Server,save / transaction_ms,p95,59.884,57.429,,
+Server,save / transaction_ms,sum,4959.235,4282.156,,
+Server,submit / availability_ms,count,,27,,
+Server,submit / availability_ms,p50,,5.903,,
+Server,submit / availability_ms,p95,,9.046,,
+Server,submit / availability_ms,sum,,166.447,,
+Server,submit / checkout_ms,count,27,27,,
+Server,submit / checkout_ms,p50,0.514,0.653,,
+Server,submit / checkout_ms,p95,1.595,3.328,,
+Server,submit / checkout_ms,sum,19.906,34.847,,
+Server,submit / commit_ms,count,27,27,,
+Server,submit / commit_ms,p50,6.035,0.65,,
+Server,submit / commit_ms,p95,11.7,2.146,,
+Server,submit / commit_ms,sum,183.865,19.711,,
+Server,submit / eligibility_ms,count,27,27,,
+Server,submit / eligibility_ms,p50,0.402,0.488,,
+Server,submit / eligibility_ms,p95,0.508,0.794,,
+Server,submit / eligibility_ms,sum,11.104,12.858,,
+Server,submit / flush_ms,count,27,27,,
+Server,submit / flush_ms,p50,1.712,2.006,,
+Server,submit / flush_ms,p95,6.289,5.563,,
+Server,submit / flush_ms,sum,92.393,62.407,,
+Server,submit / lock_held_ms,count,27,27,,
+Server,submit / lock_held_ms,p50,41.858,13.238,,
+Server,submit / lock_held_ms,p95,104.659,42.665,,
+Server,submit / lock_held_ms,sum,1335.642,431.383,,
+Server,submit / lock_query_ms,count,27,27,,
+Server,submit / lock_query_ms,p50,0.911,1.17,,
+Server,submit / lock_query_ms,p95,5.508,15.591,,
+Server,submit / lock_query_ms,sum,38.932,127.749,,
+Server,submit / rebuild_ms,count,27,,,
+Server,submit / rebuild_ms,p50,29.653,,,
+Server,submit / rebuild_ms,p95,47.105,,,
+Server,submit / rebuild_ms,sum,916.951,,,
+Server,submit / request_ms,count,27,27,,
+Server,submit / request_ms,p50,46.152,19.445,,
+Server,submit / request_ms,p95,114.227,71.564,,
+Server,submit / request_ms,sum,1500.449,647.082,,
+Server,submit / sql_count,count,27,27,,
+Server,submit / sql_count,p50,8,8,,
+Server,submit / sql_count,p95,8,8,,
+Server,submit / sql_count,sum,216,216,,
+Server,submit / sql_ms,count,27,27,,
+Server,submit / sql_ms,p50,13.029,9.004,,
+Server,submit / sql_ms,p95,77.112,60.054,,
+Server,submit / sql_ms,sum,537.192,387.326,,
+Server,submit / transaction_ms,count,27,27,,
+Server,submit / transaction_ms,p50,44.371,18.368,,
+Server,submit / transaction_ms,p95,110.791,66.856,,
+Server,submit / transaction_ms,sum,1400.691,600.754,,

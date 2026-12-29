@@ -357,3 +357,41 @@ def test_active_poll_matches_assignment_without_event_history(rehearsal, monkeyp
     assert r.owner.post(base + "/end").is_success
     assert alice.patch(base + "/judge" + suffix, json=draft | {"version": 1}).status_code == 409
     assert alice.get(base + "/judge").json() == expected | {"status": "closed"}
+
+
+def test_scoped_availability_and_history_match_live_dashboard(rehearsal, monkeypatch):
+    from routers import live
+
+    r = rehearsal
+    add_tables(r, 10)
+    alice = r.judge(r.alice)
+    second_id, second = check_in(r, "Second")
+    assert r.issue(r.brad).is_success
+    base = r.base + "/live"
+    assert r.owner.post(base + "/start").is_success
+    first = alice.post(base + "/judge/batch").json()["attempt"]
+    assert alice.post(base + "/judge/batches/" + first["id"] + "/submit", json={
+        "version": 0, "outcomes": ["evaluated"] * 4 + ["absent"], "ranking": [1, 2, 3],
+    }).is_success
+    second_batch = alice.post(base + "/judge/batch").json()["attempt"]
+    assert not set(tables(first)).intersection(tables(second_batch))
+    assert r.owner.post(base + f"/judges/{r.alice}/abandon",
+                        json={"batch_id": second_batch["id"]}).is_success
+    dashboard = r.owner.get(base + "/dashboard").json()
+    expected = next(j["status"] for j in dashboard["judges"] if j["id"] == second_id)
+
+    def check_history(candidates, size, history):
+        assert len(candidates) == 10 and size == 5
+        assert len(history) == 1 and set(history[0]) == set(tables(first))
+        return tables(second_batch)
+
+    monkeypatch.setattr(live, "measured_select", check_history)
+    monkeypatch.setattr(live, "EventBatches", lambda *_: pytest.fail("Unexpected full reconstruction"))
+    assert second.get(base + "/judge").json()["status"] == expected == "ready"
+    assigned = second.post(base + "/judge/batch").json()["attempt"]
+    assert tables(assigned) == tables(second_batch)
+    path = base + "/judge/batches/" + assigned["id"] + "/submit"
+    ballot = {"version": 0, "outcomes": ["evaluated"] * 5, "ranking": [1, 2, 3]}
+    result = second.post(path, json=ballot).json()
+    assert result["last_batch_state"] == "submitted" and result["status"] == "ready"
+    assert second.post(path, json=ballot).json() == result

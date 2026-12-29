@@ -15,7 +15,7 @@ from models.judge import Judge
 from models.live import BatchCorrection, LiveBatch, LiveVisit
 from models.organizer import Organizer
 from models.team import Team
-from models.venue import Building, Event
+from models.venue import Building, Event, Room, VenueTable
 from optimizer import Candidate, select_batch
 from perf import timed
 from routers.judge_access import judge_session
@@ -64,61 +64,19 @@ def ballot(batch: LiveBatch):
     }
 
 
-class EventBatches:
-    @timed("rebuild_ms")
-    def __init__(self, session: Session, event: Event):
-        self.event = event
-        teams = session.scalars(
-            select(Team).where(Team.event_id == event.id).options(raiseload(Team.entries))
-            .order_by(Team.table_number, Team.team_number)
-        )
-        self.teams = {team.id: team for team in teams}
-        self.by_building = defaultdict(list)
-        for team in self.teams.values():
-            if team.status == "active" and team.building_id is not None:
-                self.by_building[team.building_id].append(team)
+class Availability:
+    """Rules shared by a single judge's scoped queries and the full organizer dashboard."""
 
+    def __init__(self, event: Event):
+        self.event = event
+        self.by_building = defaultdict(list)
         self.active = {}
-        self.history = []
-        self.last = {}
         self.completed = Counter()
-        self.batch_numbers = {}
         self.submitted = Counter()
-        self.absences = defaultdict(list)
-        self.submission_order = {}
         self.pending = Counter()
-        self.points = Counter()
         self.held = {}
         self.seen = defaultdict(set)
         self.slots = defaultdict(set)
-        batches = session.scalars(select(LiveBatch).where(LiveBatch.event_id == event.id)
-                                  .options(joinedload(LiveBatch.visits))
-                                  .order_by(LiveBatch.assigned_at, LiveBatch.id)).unique()
-        for batch in batches:
-            self.last[batch.judge_id] = batch
-            self.batch_numbers[batch.id] = self.completed[batch.judge_id] + 1
-            if batch.state != "abandoned":
-                self.history.append(batch)
-            if batch.state == "active":
-                self.active[batch.judge_id] = batch
-            if batch.state == "submitted":
-                self.completed[batch.judge_id] += 1
-                self.submission_order[batch.id] = (batch.ended_at or batch.assigned_at, batch.id)
-            for visit in batch.visits:
-                if visit.outcome is not None:
-                    self.seen[batch.judge_id].add(visit.team_id)
-                if visit.review_slot is not None:
-                    self.slots[visit.team_id].add(visit.review_slot)
-                if visit.held:
-                    self.held[visit.team_id] = visit
-                if visit.outcome == "evaluated" and batch.state == "active":
-                    self.pending[visit.team_id] += 1
-                if batch.state == "submitted" and visit.outcome == "absent":
-                    self.absences[visit.team_id].append(visit)
-                # Submitted absences retain a slot only when they count as a zero.
-                if batch.state == "submitted" and visit.review_slot is not None:
-                    self.submitted[visit.team_id] += 1
-                    self.points[visit.team_id] += 4 - visit.rank if visit.rank is not None else 0
 
     def next_slot(self, team_id: UUID):
         occupied = self.slots[team_id]
@@ -128,35 +86,6 @@ class EventBatches:
             name = self.teams[team_id].project_name
             raise HTTPException(409, f"{name} has reached its review limit including reserved reviews.")
         return next(slot for slot in range(1, len(occupied) + 2) if slot not in occupied)
-
-    def has_earlier_absence(self, visit: LiveVisit):
-        order = self.submission_order
-        return any(order[v.batch_id] < order[visit.batch_id] for v in self.absences[visit.team_id])
-
-    def correct_slot(self, session: Session, visit: LiveVisit, outcome: str):
-        if outcome == visit.outcome:
-            return
-        others = [v for v in self.absences[visit.team_id] if v.batch_id != visit.batch_id]
-        first_other = min(others, key=lambda v: self.submission_order[v.batch_id], default=None)
-        if outcome == "absent":
-            if self.has_earlier_absence(visit):
-                return
-            # A newly identified first absence displaces the previous first.
-            release = visit
-            charge = first_other
-        elif visit.review_slot is None:
-            # Excuse the next absence unless another historical exemption remains.
-            release = first_other if all(v.review_slot is not None for v in others) else None
-            charge = visit
-        else:
-            return
-        if release is not None:
-            self.slots[visit.team_id].remove(release.review_slot)
-            release.review_slot = None
-            if charge is not None:
-                session.flush()  # Free the unique slot before reusing it.
-        if charge is not None:
-            charge.review_slot = self.next_slot(visit.team_id)
 
     @timed("eligibility_ms")
     def candidates(self, judge: Judge):
@@ -193,6 +122,128 @@ class EventBatches:
             return "waiting"
         return "insufficient_teams"
 
+
+class JudgeAvailability(Availability):
+    """Read one judge's history and one summary row per active team in their building."""
+
+    @timed("availability_ms")
+    def __init__(self, session: Session, event: Event, judge: Judge):
+        super().__init__(event)
+        states = session.scalars(select(LiveBatch.state).where(
+            LiveBatch.event_id == event.id, LiveBatch.judge_id == judge.id
+        ).order_by(LiveBatch.assigned_at, LiveBatch.id)).all()
+        self.last_state = states[-1] if states else None
+        self.completed[judge.id] = states.count("submitted")
+        if (event.status != "live" or judge.paused or not judge.checked_in or judge.building_id is None
+                or self.completed[judge.id] >= event.max_batches_per_judge):
+            return
+
+        # Count occupied slots even above a reduced target. A first excused
+        # absence has no slot, but still counts as seen (as do abandoned visits).
+        query = (
+            select(Team.id, Team.team_number, Team.table_number, Team.project_name,
+                   func.count(LiveVisit.review_slot).filter(LiveBatch.state == "submitted").label("submitted"),
+                   func.count().filter(LiveBatch.state == "active", LiveVisit.outcome == "evaluated").label("pending"),
+                   func.bool_or(LiveVisit.held).label("held"),
+                   func.bool_or((LiveBatch.judge_id == judge.id) & LiveVisit.outcome.is_not(None)).label("seen"),
+                   func.array_agg(LiveVisit.review_slot).filter(LiveVisit.review_slot.is_not(None)).label("slots"))
+            .select_from(Team).join(Team.location).join(VenueTable.room)
+            .outerjoin(LiveVisit, LiveVisit.team_id == Team.id)
+            .outerjoin(LiveBatch, LiveBatch.id == LiveVisit.batch_id)
+            .where(Team.event_id == event.id, Team.status == "active", Room.building_id == judge.building_id)
+            .group_by(Team.id).order_by(Team.table_number, Team.team_number)
+        )
+        self.teams = {}
+        for team in session.execute(query):
+            self.teams[team.id] = team
+            self.by_building[judge.building_id].append(team)
+            self.submitted[team.id] = team.submitted
+            self.pending[team.id] = team.pending
+            self.slots[team.id] = set(team.slots or ())
+            if team.held:
+                self.held[team.id] = True
+            if team.seen:
+                self.seen[judge.id].add(team.id)
+
+    def idle_view(self, judge: Judge, status: str):
+        return {
+            "event_name": self.event.name, "judge_name": judge.name, "status": status,
+            "paused": judge.paused, "attempt": None, "last_batch_state": self.last_state,
+        }
+
+
+class EventBatches(Availability):
+    @timed("rebuild_ms")
+    def __init__(self, session: Session, event: Event):
+        super().__init__(event)
+        teams = session.scalars(
+            select(Team).where(Team.event_id == event.id).options(raiseload(Team.entries))
+            .order_by(Team.table_number, Team.team_number)
+        )
+        self.teams = {team.id: team for team in teams}
+        for team in self.teams.values():
+            if team.status == "active" and team.building_id is not None:
+                self.by_building[team.building_id].append(team)
+
+        self.batch_numbers = {}
+        self.absences = defaultdict(list)
+        self.submission_order = {}
+        self.points = Counter()
+        batches = session.scalars(select(LiveBatch).where(LiveBatch.event_id == event.id)
+                                  .options(joinedload(LiveBatch.visits))
+                                  .order_by(LiveBatch.assigned_at, LiveBatch.id)).unique()
+        for batch in batches:
+            self.batch_numbers[batch.id] = self.completed[batch.judge_id] + 1
+            if batch.state == "active":
+                self.active[batch.judge_id] = batch
+            if batch.state == "submitted":
+                self.completed[batch.judge_id] += 1
+                self.submission_order[batch.id] = (batch.ended_at or batch.assigned_at, batch.id)
+            for visit in batch.visits:
+                if visit.outcome is not None:
+                    self.seen[batch.judge_id].add(visit.team_id)
+                if visit.review_slot is not None:
+                    self.slots[visit.team_id].add(visit.review_slot)
+                if visit.held:
+                    self.held[visit.team_id] = visit
+                if visit.outcome == "evaluated" and batch.state == "active":
+                    self.pending[visit.team_id] += 1
+                if batch.state == "submitted" and visit.outcome == "absent":
+                    self.absences[visit.team_id].append(visit)
+                # Submitted absences retain a slot only when they count as a zero.
+                if batch.state == "submitted" and visit.review_slot is not None:
+                    self.submitted[visit.team_id] += 1
+                    self.points[visit.team_id] += 4 - visit.rank if visit.rank is not None else 0
+
+    def has_earlier_absence(self, visit: LiveVisit):
+        order = self.submission_order
+        return any(order[v.batch_id] < order[visit.batch_id] for v in self.absences[visit.team_id])
+
+    def correct_slot(self, session: Session, visit: LiveVisit, outcome: str):
+        if outcome == visit.outcome:
+            return
+        others = [v for v in self.absences[visit.team_id] if v.batch_id != visit.batch_id]
+        first_other = min(others, key=lambda v: self.submission_order[v.batch_id], default=None)
+        if outcome == "absent":
+            if self.has_earlier_absence(visit):
+                return
+            # A newly identified first absence displaces the previous first.
+            release = visit
+            charge = first_other
+        elif visit.review_slot is None:
+            # Excuse the next absence unless another historical exemption remains.
+            release = first_other if all(v.review_slot is not None for v in others) else None
+            charge = visit
+        else:
+            return
+        if release is not None:
+            self.slots[visit.team_id].remove(release.review_slot)
+            release.review_slot = None
+            if charge is not None:
+                session.flush()  # Free the unique slot before reusing it.
+        if charge is not None:
+            charge.review_slot = self.next_slot(visit.team_id)
+
     def team_availability(self, team: Team):
         if team.status != "active":
             return team.status
@@ -210,16 +261,6 @@ class EventBatches:
         number = self.batch_numbers.get(batch.id, self.completed[batch.judge_id] + 1)
         return batch_payload(batch, number, self.teams)
 
-    def judge_view(self, judge: Judge):
-        batch = self.active.get(judge.id)
-        last = self.last.get(judge.id)
-        return {
-            "event_name": self.event.name, "judge_name": judge.name, "status": self.judge_status(judge),
-            "paused": judge.paused, "attempt": self.batch_view(batch) if batch else None,
-            "last_batch_state": last.state if last else None,
-        }
-
-
 def batch_payload(batch: LiveBatch, number: int, teams: dict[UUID, Team]):
     visits = batch.visits
     return {
@@ -235,9 +276,7 @@ def batch_payload(batch: LiveBatch, number: int, teams: dict[UUID, Team]):
     }
 
 
-@timed("active_view_ms")
-def active_view(session: Session, event: Event, judge: Judge, batch: LiveBatch):
-    """An active batch takes precedence over pause, workload and availability checks."""
+def load_batch_payload(session: Session, event: Event, judge: Judge, batch: LiveBatch):
     # Match the history order even if a concurrent submission finishes during this read.
     completed = select(func.count()).select_from(LiveBatch).where(
         LiveBatch.event_id == event.id, LiveBatch.judge_id == judge.id, LiveBatch.state == "submitted",
@@ -248,22 +287,38 @@ def active_view(session: Session, event: Event, judge: Judge, batch: LiveBatch):
     ).options(raiseload(Team.entries))).all()
     teams = {team.id: team for team, _ in rows}
     number = rows[0][1] + 1
+    return batch_payload(batch, number, teams)
+
+
+@timed("active_view_ms")
+def active_view(session: Session, event: Event, judge: Judge, batch: LiveBatch):
+    """An active batch takes precedence over pause, workload and availability checks."""
     return {
         "event_name": event.name, "judge_name": judge.name,
         "status": "judging" if event.status == "live" else event.status,
-        "paused": judge.paused, "attempt": batch_payload(batch, number, teams),
+        "paused": judge.paused, "attempt": load_batch_payload(session, event, judge, batch),
         "last_batch_state": "active",
     }
 
 
-def current_judge_view(session: Session, event: Event, judge: Judge):
-    batch = session.scalar(select(LiveBatch).where(
-        LiveBatch.event_id == event.id, LiveBatch.judge_id == judge.id, LiveBatch.state == "active"
+def active_batch(session: Session, judge: Judge):
+    return session.scalar(select(LiveBatch).where(
+        LiveBatch.event_id == judge.event_id, LiveBatch.judge_id == judge.id, LiveBatch.state == "active"
     ).options(joinedload(LiveBatch.visits)))
+
+
+def current_judge_view(session: Session, event: Event, judge: Judge):
+    batch = active_batch(session, judge)
     if batch is not None:
         return active_view(session, event, judge, batch)
-    # Without an assignment the judge may need a building-wide eligibility decision.
-    return EventBatches(session, event).judge_view(judge)
+    state = JudgeAvailability(session, event, judge)
+    if state.last_state == "active":
+        # A concurrent assignment committed after the first lookup.
+        batch = active_batch(session, judge)
+        if batch is not None:
+            return active_view(session, event, judge, batch)
+        state = JudgeAvailability(session, event, judge)
+    return state.idle_view(judge, state.judge_status(judge))
 
 
 def lock_event(session: Session, event_id: UUID, *, shared=False):
@@ -507,17 +562,22 @@ def judge_view(event_id: UUID, request: Request, response: Response, session: Se
 
 
 @timed("prepare_ms")
-def prepare_candidates(data, eligible):
+def prepare_candidates(session, data, eligible):
     candidates = [
         Candidate(team.team_number, team.table_number, data.submitted[team.id], data.pending[team.id])
         for team in eligible
     ]
     # Only teams currently eligible in this building can overlap a new batch.
-    eligible_ids = {team.id for team in eligible}
-    history = [
-        [data.teams[v.team_id].team_number for v in batch.visits if v.team_id in eligible_ids]
-        for batch in data.history
-    ]
+    numbers = {team.id: team.team_number for team in eligible}
+    pairs = session.execute(
+        select(LiveVisit.batch_id, LiveVisit.team_id).join(LiveBatch)
+        .where(LiveBatch.event_id == data.event.id, LiveBatch.state != "abandoned",
+               LiveVisit.team_id.in_(numbers))
+    )
+    previous = defaultdict(list)
+    for batch_id, team_id in pairs:
+        previous[batch_id].append(numbers[team_id])
+    history = [group for group in previous.values() if len(group) >= 2]
     return candidates, history
 
 
@@ -526,12 +586,16 @@ measured_select = timed("selector_ms")(select_batch)
 
 def assign_batch(session: Session, event: Event, judge: Judge):
     """Both portals call this under the event lock after authorizing the judge."""
-    data = EventBatches(session, event)
+    active = active_batch(session, judge)
+    if active is not None:
+        return active_view(session, event, judge, active)
+    data = JudgeAvailability(session, event, judge)
     eligible = data.candidates(judge)
-    if data.judge_status(judge, eligible) != "ready":
-        return data.judge_view(judge)
+    status = data.judge_status(judge, eligible)
+    if status != "ready":
+        return data.idle_view(judge, status)
 
-    candidates, history = prepare_candidates(data, eligible)
+    candidates, history = prepare_candidates(session, data, eligible)
     selected = measured_select(candidates, BATCH_SIZE, history)
     by_number = {team.team_number: team for team in eligible}
     if (len(selected) != BATCH_SIZE or len(set(selected)) != BATCH_SIZE
@@ -545,9 +609,7 @@ def assign_batch(session: Session, event: Event, judge: Judge):
         batch.visits.append(LiveVisit(team_id=team.id, position=position, held=True, review_slot=slot))
     session.add(batch)
     session.flush()
-    data.active[judge.id] = batch
-    data.last[judge.id] = batch
-    return data.judge_view(judge)
+    return active_view(session, event, judge, batch)
 
 
 @router.post("/judge/batch")
@@ -578,14 +640,15 @@ def write_batch(event_id: UUID, batch_id: UUID, data: LiveProgress, session: Ses
         if submit and batch.state == "submitted":
             # A lost response can cause a legitimate retry. A different ballot
             # from a second device must never look like a successful submission.
-            state = EventBatches(session, event)
-            saved = state.batch_view(batch)
+            saved = ballot(batch)
             if (data.outcomes != saved["outcomes"] or data.ranking != saved["ranking"]
                     or (data.notes is not None and data.notes != saved["notes"])):
                 raise HTTPException(409, "This batch was already submitted with different results.")
+            view = current_judge_view(session, event, judge)
             if organizer is not None:
-                return {"judge_name": judge.name, "attempt": saved, "status": state.judge_status(judge)}
-            return state.judge_view(judge)
+                return {"judge_name": judge.name, "attempt": load_batch_payload(session, event, judge, batch),
+                        "status": view["status"]}
+            return view
         if event.status != "live" or batch.state != "active":
             raise HTTPException(409, "This batch is closed for edits. Reload your judging status.")
         if data.version != batch.version:
@@ -624,10 +687,12 @@ def write_batch(event_id: UUID, batch_id: UUID, data: LiveProgress, session: Ses
             if organizer is not None:
                 return {key: view[key] for key in ("judge_name", "attempt", "status")}
             return view
-        state = EventBatches(session, event)
+        state = JudgeAvailability(session, event, judge)
+        status = state.judge_status(judge)
         if organizer is not None:
-            return {"judge_name": judge.name, "attempt": state.batch_view(batch), "status": state.judge_status(judge)}
-        return state.judge_view(judge)
+            return {"judge_name": judge.name, "attempt": load_batch_payload(session, event, judge, batch),
+                    "status": status}
+        return state.idle_view(judge, status)
 
 
 @router.patch("/judge/batches/{batch_id}")
