@@ -95,10 +95,26 @@ second. Setup, final validation, and cleanup are outside the timer.
 | `light` | 21 | 4 | 10 min |
 | `moderate` | 43 | 7 | 10 min |
 | `expected` | 90 | 15 | 30 min |
+| `dashboard-1` | 90 | 1 | 30 min |
+| `dashboard-15` | 90 | 15 | 30 min |
 | `double` | 180 | 30 | 15 min |
 | `stress` | 429 | 71 | 10 min |
 | `burst` | 90 | 0 | 1 min |
 | `endurance` | 90 | 15 | 3 hours |
+
+To isolate the cost of dashboard polling, run these sequentially. Both use
+the same realistic judge profile. Organizers sign in and only poll the
+dashboard, waiting five seconds between requests. The `expected` workload
+also includes other organizer activity.
+
+```sh
+python3 performance/run.py dashboard-1 --state late --seed 42
+python3 performance/run.py dashboard-15 --state late --seed 42
+```
+
+Compare the two reports for dashboard request rate, API CPU, database
+checkout time, and judge and dashboard p95. Organizer login and ramp-up
+also differ, so check steady-state samples before attributing a spike to polling.
 
 ```sh
 python3 performance/run.py expected

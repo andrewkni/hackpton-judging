@@ -167,7 +167,7 @@ class OrganizerUser(EventUser):
 
     def on_start(self):
         self.index = next(organizer_ids)
-        self.role = organizer_role(self.index)
+        self.role = "dashboard" if name in ("dashboard-1", "dashboard-15") else organizer_role(self.index)
         self.tick = 0
         # Bound concurrent memory-intensive password checks on the local machine.
         with password_checks:
