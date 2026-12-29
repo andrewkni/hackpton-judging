@@ -122,3 +122,32 @@ html:has(.setup-workspace) { scrollbar-gutter: stable; }
     contain: paint;
   }
 }
+
+button.about-link {
+  display: block;
+  margin: 8px 0 -12px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #536074;
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+button.about-link:hover { color: #993d0a; }
+dialog.about-app {
+  width: min(92%, 40rem);
+  max-height: 86dvh;
+  overscroll-behavior: contain;
+  padding: 0;
+  background: #faf9f6;
+  box-shadow: 0 24px 70px #090f1a38;
+}
+.about-app::backdrop { background: #0b121f99; }
+.about-app h3 { margin-top: 1.5rem; font-size: 17px; font-weight: 650; }
+.about-app p { color: #414e61; font-size: 15px; line-height: 1.7; }
+.about-app a { color: #993d0a; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+@media (prefers-reduced-motion: no-preference) {
+  .about-app[open] { animation: setup-step-enter 180ms ease-out; }
+}
