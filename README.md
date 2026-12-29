@@ -67,6 +67,25 @@ Close practice, resolve the checklist in **Begin judging**, and select **Start l
 
 Use the **Judges** and **Teams** views to monitor progress and pause or resume assignments. Pausing preserves existing work. **Abandon batch** releases the remaining reservations, discards that batch's pending reviews, and pauses the judge.
 
+### Spreadsheet backup and recovery
+
+Select an event and click **Export spreadsheet**. The filename includes the
+snapshot time in UTC. Import the XLSX into Google Sheets to use the original
+manual judging formulas. Share one copy with the organizers and reconcile
+any updates since the download. Edits stay in the spreadsheet.
+
+In **Judge Dispatch**, enter a judge in column B of the next empty row.
+Copy **Next 5** from E–I for the appropriate building and paste values only
+into D–H of that judge's row. Enter the winning table numbers in I–K.
+Column L calculates the status. The first pick scores the row.
+
+The export uses current table numbers for past visits. Submitted batches
+include the final picks. Active batches have blank picks, and abandoned
+batches and practice rounds are omitted. As in the manual log, absences
+go in Notes and unpicked tables receive zero on scored rows. Use **Skip?**
+in the settings sheet to remove a table from suggestions. The spreadsheet
+uses its own dispatch and ranking formulas, including its own review target.
+
 ### Batch selector
 
 See [How the batch optimizer chooses a batch](docs/batch-optimizer.md) for a worked example and a walkthrough of the C++ search.

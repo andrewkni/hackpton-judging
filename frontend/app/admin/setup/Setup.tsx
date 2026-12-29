@@ -1,8 +1,9 @@
 "use client";
 
-import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import HackathonSettings from "./HackathonSettings";
+import ExportSpreadsheet from "./ExportSpreadsheet";
 import Judges from "./Judges";
 import PracticeRound from "./PracticeRound";
 import LiveDashboard from "./LiveDashboard";
@@ -39,6 +40,24 @@ export default function Setup({ pathname }: {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const roomsByBuilding = useMemo(() => {
+    const grouped = new Map<string, Room[]>();
+    for (const room of rooms) {
+      const group = grouped.get(room.building_id) ?? [];
+      group.push(room);
+      grouped.set(room.building_id, group);
+    }
+    return grouped;
+  }, [rooms]);
+  const tablesByRoom = useMemo(() => {
+    const grouped = new Map<string, number[]>();
+    for (const table of tables) {
+      const group = grouped.get(table.room_id) ?? [];
+      group.push(table.table_number);
+      grouped.set(table.room_id, group);
+    }
+    return grouped;
+  }, [tables]);
 
   const [action, setAction] = useState<Action>("event");
   const [building, setBuilding] = useState("");
@@ -160,6 +179,7 @@ export default function Setup({ pathname }: {
             onChange={e => { setNotice(""); void load(e.target.value); }}>
             {events.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
           </select>
+          {current && <ExportSpreadsheet key={current.id} eventId={current.id} disabled={loading} />}
           <button onClick={() => open("event")}>+ New event</button>
         </div>}
       </div>
@@ -236,8 +256,8 @@ export default function Setup({ pathname }: {
             </div>
             {!buildings.length && <section className="mb-5 p-6">Add your first building, then create a room to map its tables.</section>}
             {buildings.map(b => {
-              const locations = rooms.filter(r => r.building_id === b.id);
-              const count = tables.filter(t => locations.some(r=>r.id===t.room_id)).length;
+              const locations = roomsByBuilding.get(b.id) ?? [];
+              const count = locations.reduce((total, room) => total + (tablesByRoom.get(room.id)?.length ?? 0), 0);
               return <section key={b.id} className="mb-5">
                 <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-50 px-5 py-4">
                   <div><h2>{b.name}</h2><p>{locations.length} room{locations.length===1?"":"s"} · {count} table{count===1?"":"s"}</p></div>
@@ -246,7 +266,7 @@ export default function Setup({ pathname }: {
                 {!locations.length && <p className="p-5">Add a room to assign tables in this building.</p>}
                 {locations.map(room => <RoomTables key={room.id} room={room} base={base} editable={editable}
                   onDeleted={()=>{setNotice("Deleted room "+room.name); void load(selected);}}
-                  numbers={tables.filter(t=>t.room_id===room.id).map(t=>t.table_number)}
+                  numbers={tablesByRoom.get(room.id) ?? []}
                   refresh={numbers => {
                     setTables(previous => [
                       ...previous.filter(t => t.room_id !== room.id),

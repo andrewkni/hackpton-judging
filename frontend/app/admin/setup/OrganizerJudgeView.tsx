@@ -6,6 +6,7 @@ import BatchForm, { type Attempt, type Outcome, type Progress } from "../../judg
 import JudgeWorkspace from "../../judge/JudgeWorkspace";
 import { judgeStatus } from "../../judge/live-status";
 import { api, ApiError } from "../../../lib/api";
+import { pollWhileVisible } from "../../../lib/polling";
 
 type View = {
   event_name: string; judge_name: string; status: string; paused: boolean;
@@ -70,11 +71,11 @@ export default function OrganizerJudgeView({ base, judgeId, judgeName, onClose, 
     document.body.style.overflow = "hidden";
     setReady(true);
     void refreshPortal();
-    const interval = window.setInterval(() => void refreshPortal(), 4000);
+    const stopPolling = pollWhileVisible(refreshPortal, 4000);
     return () => {
       revision.current++;
       document.body.style.overflow = previousOverflow;
-      window.clearInterval(interval);
+      stopPolling();
     };
   }, [endpoint]);
 

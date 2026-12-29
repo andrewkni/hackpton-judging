@@ -7,6 +7,7 @@ import { api, ApiError, request } from "../../../../lib/api";
 import BatchForm, { type Attempt, type Progress } from "../../BatchForm";
 import JudgeWorkspace from "../../JudgeWorkspace";
 import { judgeStatus } from "../../live-status";
+import { pollWhileVisible } from "../../../../lib/polling";
 
 type Batch = Attempt & { id: string; notes: string };
 type LiveProgress = Progress & { notes?: string };
@@ -86,9 +87,8 @@ export default function JudgeLive({ eventId }: { eventId: string }) {
         inFlight = false;
       }
     }
-    void refresh();
-    const interval = window.setInterval(refresh, 5000);
-    return () => { active = false; window.clearInterval(interval); };
+    const stopPolling = pollWhileVisible(refresh, 5000);
+    return () => { active = false; stopPolling(); };
   }, [base, busy, editingNotes, eventId, receiveView, router, signedOut]);
 
   useEffect(() => {

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "../../../lib/api";
 import { judgeStatus } from "../../judge/live-status";
+import { pollWhileVisible } from "../../../lib/polling";
 import Readiness from "./Readiness";
 import OrganizerJudgeView from "./OrganizerJudgeView";
 import BatchDetails from "./BatchDetails";
@@ -91,17 +92,15 @@ export default function LiveDashboard({ base, eventName, eventStatus, onStatusCh
         loading = false;
       }
     }
-    void load();
-    const interval = window.setInterval(load, 5000);
-    return () => { active = false; window.clearInterval(interval); };
+    const stopPolling = pollWhileVisible(load, 5000);
+    return () => { active = false; stopPolling(); };
     // The callback updates the surrounding event selector. It does not affect polling.
   }, [path, pending, refresh, eventStatus, tab]);
 
   const ticking = dashboard?.event_status === "live" && dashboard.judges.some(judge => judge.batch);
   useEffect(() => {
     if (!ticking) return;
-    const interval = window.setInterval(() => setClock(Date.now()), 1000);
-    return () => window.clearInterval(interval);
+    return pollWhileVisible(() => setClock(Date.now()), 1000);
   }, [ticking]);
 
   async function update(key: string, endpoint: string, payload: object) {

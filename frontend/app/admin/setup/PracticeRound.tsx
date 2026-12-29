@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, type Named } from "../../../lib/api";
+import { pollWhileVisible } from "../../../lib/polling";
 
 type Progress = "not_started" | "in_progress" | "submitted";
 type Round = {
@@ -28,9 +29,8 @@ export default function PracticeRound({ base, buildings }: { base: string; build
         if (active) { setRound(value); setError(""); }
       }).catch(err => { if (active) setError(err.message); });
     }
-    refresh();
-    const timer = window.setInterval(refresh, 5000);
-    return () => { active = false; window.clearInterval(timer); };
+    const stopPolling = pollWhileVisible(refresh, 5000);
+    return () => { active = false; stopPolling(); };
   }, [path, busy]);
 
   async function setOpen(open: boolean) {

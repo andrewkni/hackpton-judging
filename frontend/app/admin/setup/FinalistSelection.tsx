@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { rankTeams } from "../../../lib/standings";
 import { api } from "../../../lib/api";
+import { pollWhileVisible } from "../../../lib/polling";
 
 type TeamResult = {
   id: string;
@@ -38,9 +39,8 @@ export default function FinalistSelection({ base }: { base: string }) {
         loading = false;
       }
     }
-    void load();
-    const interval = window.setInterval(load, 5000);
-    return () => { active = false; window.clearInterval(interval); };
+    const stopPolling = pollWhileVisible(load, 5000);
+    return () => { active = false; stopPolling(); };
   }, [base, refresh]);
 
   const teams = dashboard?.teams.filter(team => team.status === "active" || team.status === "paused") ?? [];
