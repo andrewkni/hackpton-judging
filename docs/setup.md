@@ -78,6 +78,52 @@ unset staging_url
 
 4. Open the frontend’s HTTPS URL and sign in with the staging owner. Use that same URL on your phone.
 
+### Verify staging performance settings
+
+Record the deployed commit and both checks below before comparing staging
+with the [local measurements](performance.md).
+
+**Native selector.** Sync the updated Blueprint and deploy the API. Check that
+the build log shows CMake building `_native`. Look for
+`Batch selector loaded: optimizer._native` in both the build log and the
+running API's startup logs for that deploy. Confirm that the API started
+successfully. The Blueprint sets `REQUIRE_NATIVE_SELECTOR=1`, so an unavailable
+extension fails the import. If the startup line is missing, check the deployed
+revision, build command and flag before benchmarking.
+
+**HTTP compression.** Use the staging frontend in a signed-in browser with a
+populated rehearsal event. The frontend proxies API requests, so this measures
+what organizers actually receive.
+
+1. Open the browser's Network panel, disable caching, open the live dashboard
+   and select the batch log tab. Wait for a fresh poll.
+2. Inspect the GET requests ending in `/live/dashboard` and `/live/batch-log`.
+   Confirm HTTP 200, JSON content and an `Accept-Encoding` request header
+   offering compression. Skip redirects, errors and cached responses.
+3. Record each response's `Content-Encoding` and encoded and decoded body
+   sizes. An encoding such as `gzip`, `br` or `zstd` confirms compression.
+   Missing or `identity` encoding means that response arrived uncompressed.
+   If the log is tiny, repeat with a late event.
+
+For exact body byte counts, run this in the frontend browser console after
+the polls. It reads existing request timings without printing event data.
+
+```js
+console.table(performance.getEntriesByType("resource")
+  .filter(r => /\/live\/(dashboard|batch-log)$/.test(new URL(r.name).pathname))
+  .slice(-6)
+  .map(r => ({
+    endpoint: new URL(r.name).pathname.split("/").pop(),
+    encoded: r.encodedBodySize,
+    decoded: r.decodedBodySize,
+  })))
+```
+
+Use nonzero sizes to calculate savings as `1 - encoded / decoded`. If both
+large responses already arrive compressed, keep the current configuration.
+Otherwise measure CPU and bytes before and after enabling compression at one
+layer, then repeat this browser check.
+
 ## Batch selector
 
 The Python selector works without a compiler. To build the optional C++20 extension from the repository root, run

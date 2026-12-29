@@ -62,6 +62,42 @@ Apply latency targets to realistic expected load except for the opening burst.
 Report accelerated runs separately. A valid waiting response counts as a
 successful request. Measure how long the judge waits for work independently.
 
+## Recommended order after 4C
+
+1. **Measure the current version locally.** Complete the Phase 3 comparison.
+   Prioritize the 30-minute runs with 90 judges and 15 organizers at the
+   start, middle, and end of judging. Repeat the opening burst separately.
+2. **Check Render staging early.** Verify the native selector and compression
+   before comparing expected load and opening bursts with local results.
+3. **Isolate dashboard cost.** With the same judge workload and starting data,
+   compare one visible dashboard with 15 polling every five seconds. Record
+   actual poll and rebuild rates, eligibility and rebuild time, CPU, database
+   checkout time, judge latency, dashboard p95, and transferred bytes.
+4. **Choose a change only if needed.** If expected load meets the targets
+   with headroom and transfer costs are acceptable, proceed to Phase 5 and
+   final Render sizing. Otherwise use the Phase 4 options below independently.
+   Change one thing at a time and keep gains that exceed run-to-run variation
+   while preserving judging correctness and dashboard freshness.
+
+### Evidence behind the priorities
+
+In the [Phase 4C comparison](../docs/phase4c.md), overall request p95 fell
+from 180 ms to 95 ms. The 60-second accelerated local run had 43 judges and
+7 organizers. Dashboard p95 was 130 ms at 78 requests per minute. With all
+15 dashboards visible, expect about 180 requests per minute. The 500 ms
+target applies to realistic load, which still needs validation.
+
+In the 60-second late-event run, dashboard responses totaled 6.87 MB and batch
+log responses totaled 1.56 MB. Together they were 93.5% of measured response
+body bytes. These are uncompressed local response sizes, not network transfer
+measurements. Check compression on the deployed service before treating this
+as actual bandwidth use or adding incremental delivery.
+
+The [Blueprint](../render.yaml) now builds and requires the native selector.
+Follow the [staging checks](../docs/setup.md#verify-staging-performance-settings)
+to confirm the deployed API loads it and measure browser response compression.
+Both staging results are pending.
+
 ## Phase 4 — Targeted optimizations · In progress
 
 - [x] **4A.** Load the current batch for active judge polls in both portals.
@@ -71,12 +107,23 @@ successful request. Measure how long the judge waits for work independently.
   gains exceed normal variation and check for regressions on waiting judges.
 - [x] **4C.** Shorten assignment and submission lock duration by querying
   building availability and eligible history. Verify reservations and scores.
-- [ ] **4D.** Reduce repeated dashboard aggregation and eligibility work.
-- [ ] **4E.** Evaluate incremental state or caching if rebuilding event data
-  still dominates.
-- [ ] **4F.** If polling dominates load, compare server-sent events with polling.
-  Test delivery latency, reconnects, resynchronization, and fallback across workers.
-- [ ] **4G.** Tune workers, connection pools, and compression using measured load.
+- [ ] **4D. Within one request, optional.** If eligibility checks account for
+  substantial time, compute available projects once per building. Exclude
+  each judge's prior visits and stop once five projects qualify. Compare all
+  judge statuses with the original results. Each poll still rebuilds the event.
+- [ ] **4E. Across requests, deferred.** If extra organizers drive CPU or
+  database pressure through duplicate rebuilds, try sharing one in-progress
+  snapshot per event among overlapping requests. If polls rarely overlap,
+  weigh a short cache lifetime against extra delay after submissions and
+  corrections. Measure rebuilds avoided and time until changes appear.
+  Defer stored summaries unless individual rebuilds remain too expensive.
+- [ ] **4F.** Compare server-sent events with polling only if realistic runs show
+  polling load is a meaningful bottleneck. Measure delivery latency, reconnects,
+  resynchronization, and behavior across workers.
+- [ ] **4G. Deployment tuning, conditional.** If large JSON responses arrive
+  uncompressed, compare transfer savings and CPU with compression enabled.
+  Tune workers or connection pools only if staging shows sustained resource
+  pressure or checkout delays that hurt judge requests.
 
 ## Phase 5 — Capacity and reliability
 
@@ -90,8 +137,9 @@ successful request. Measure how long the judge waits for work independently.
 
 ## Phase 6 — Render validation and sizing
 
+- [ ] Verify the selector and response compression on isolated Render staging.
 - [ ] Compare resource-limited local configurations. Take the smallest promising
-  configuration to isolated Render staging and verify the native selector loads.
+  configuration to staging and confirm the native selector loads when expected.
 - [ ] Run expected load, burst, double capacity, and endurance from another
   machine. Compare results with local measurements.
 - [ ] Document the least expensive configuration that meets the targets with

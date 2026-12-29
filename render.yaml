@@ -5,9 +5,15 @@ services:
     plan: free
     region: oregon
     rootDir: backend
-    buildCommand: pip install -r requirements.txt
+    buildCommand: >-
+      python -m pip install -r requirements.txt -r optimizer/requirements.txt &&
+      cmake -S optimizer -B optimizer/build -DCMAKE_BUILD_TYPE=Release -DPython_EXECUTABLE="$(python -c 'import sys; print(sys.executable)')" &&
+      cmake --build optimizer/build &&
+      REQUIRE_NATIVE_SELECTOR=1 python -c "import optimizer"
     startCommand: alembic upgrade head && uvicorn main:app --host 0.0.0.0 --port $PORT
     envVars:
+      - key: REQUIRE_NATIVE_SELECTOR
+        value: "1"
       - key: DATABASE_URL
         fromDatabase:
           name: hackprinceton-judging-staging-db
