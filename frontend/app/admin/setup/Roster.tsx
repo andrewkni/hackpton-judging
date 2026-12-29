@@ -27,6 +27,7 @@ export default function Roster({base, teams, tables, availableTables, rooms, edi
   const roomsById = new Map(rooms.map(r => [r.id, r]));
   const locations = new Map(tables.map(t => [t.table_number, roomsById.get(t.room_id)]));
   const assigned = teams.filter(t => t.table_number !== null).length;
+  const noTablesLeft = assigned >= tables.length;
   const shortage = teams.length - tables.length;
 
   // Validate every row before applying the search filter.
@@ -60,7 +61,12 @@ export default function Roster({base, teams, tables, availableTables, rooms, edi
     try {
       const endpoint = base + "/teams/table-assignments";
       if (action === "save") await api(endpoint, edits);
-      if (action === "clear") await api(endpoint, undefined, "DELETE");
+      if (action === "clear") {
+        await api(endpoint, undefined, "DELETE");
+        setPreview(undefined);
+        setDraft({});
+        setAssigning(false);
+      }
       if (action === "assign") {
         const overrides = Object.fromEntries(Object.entries(draft)
           .filter(([, value]) => value !== "").map(([id, value]) => [id, Number(value)]));
@@ -70,6 +76,9 @@ export default function Roster({base, teams, tables, availableTables, rooms, edi
           setSearch("");
           return;
         }
+        setPreview(undefined);
+        setDraft({});
+        setAssigning(false);
       }
       onSaved(action === "clear" ? "Table assignments deleted" : "Table assignments saved");
     } catch (e) {
@@ -119,7 +128,9 @@ export default function Roster({base, teams, tables, availableTables, rooms, edi
               }
             }}>Delete all teams</button>}
           {!!teams.length && <input type="search" aria-label="Search teams" placeholder="Search roster" value={search} onChange={e=>setSearch(e.target.value)}/>}
-          {(editable || live) && !assigning && <button disabled={busy || !!changes || assigned >= tables.length} onClick={onRegister}>+ Register team</button>}
+          {(editable || live) && !assigning && <span title={noTablesLeft ? "No tables left, please add more tables" : undefined}>
+            <button disabled={busy || !!changes || noTablesLeft} onClick={onRegister}>+ Register team</button>
+          </span>}
         </div>
       </div>
       {(assigning || !!changes) && <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-orange-50 px-5 py-3">
@@ -172,7 +183,7 @@ export default function Roster({base, teams, tables, availableTables, rooms, edi
         <button className="text-red-700" disabled={busy || !assigned || changes > 0}
           onClick={()=>submit("clear")}>Delete table assignments</button>
         <span className="group relative" tabIndex={reason ? 0 : undefined} aria-label={reason || undefined}>
-          <button className="primary auto-assign" disabled={busy || !!reason} onClick={()=>{setAssigning(true);setSearch("");setError("");}}>
+        <button className="primary auto-assign" disabled={busy || !!reason} onClick={()=>{setPreview(undefined);setDraft({});setAssigning(true);setSearch("");setError("");}}>
             Assign table numbers
           </button>
           {reason && <span role="tooltip" className="pointer-events-none absolute right-0 bottom-full z-10 mb-1 hidden rounded-md bg-slate-900 px-3 py-2 text-xs text-white group-hover:block group-focus:block">{reason}</span>}
