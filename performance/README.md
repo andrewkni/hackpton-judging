@@ -1,0 +1,124 @@
+# Local judging workloads
+
+[Performance plan](PLAN.md) · [Phase 2 measurements](../docs/performance.md)
+
+Run from the repository root on macOS or Linux with Docker Compose running,
+ports 5433 and 8001 free, and the [backend virtual environment and native
+selector](../docs/setup.md) built.
+
+```sh
+python3 performance/run.py smoke
+```
+
+The runner uses the backend interpreter, creates a separate Locust environment
+in `performance/.venv`, and installs the pinned Locust release. The first run
+requires access to PyPI and the PostgreSQL 17 Docker image.
+
+## Choose a workload
+
+Run one scenario at a time. The duration includes ramp-up at ten users per
+second. Setup, final validation, and cleanup are outside the timer.
+
+| Scenario | Judges | Organizers | Default duration |
+| --- | ---: | ---: | ---: |
+| `smoke` | 4 | 1 | 2 min |
+| `light` | 21 | 4 | 10 min |
+| `moderate` | 43 | 7 | 10 min |
+| `expected` | 90 | 15 | 30 min |
+| `double` | 180 | 30 | 15 min |
+| `stress` | 429 | 71 | 10 min |
+| `burst` | 90 | 0 | 1 min |
+| `endurance` | 90 | 15 | 3 hours |
+
+```sh
+python3 performance/run.py expected
+python3 performance/run.py expected --profile accelerated --duration 300 --seed 42
+python3 performance/run.py burst
+```
+
+The default realistic profile allows 180–300 seconds per project. Accelerated
+runs allow 5–10 seconds. Compare like profiles only. The optional duration
+override is in seconds (minimum 60). The random seed controls per-judge
+evaluation times and rankings. Server tie-breaking and request order can vary.
+Smoke and burst have fixed timing.
+
+## How the simulation works
+
+Judges poll every five seconds, including during evaluations. Each visit
+includes one notes edit halfway through, saved after a 700 ms debounce,
+then a separate visit confirmation. Saves use the last acknowledged version.
+After five visits the judge ranks three projects, submits, and immediately
+prefetches eligible work. The next evaluation waits for the ten-second cooldown.
+Judges without work continue polling and request a batch when ready. Judges
+at their workload limit continue watching their status until the timer ends.
+
+For every 15 organizers, eight monitor the dashboard, three also check the log,
+two alternate between the team and judge lists, and two alternate between
+rankings and individual judge views. Rankings use dashboard data as in the UI.
+The dashboard and log refresh every five seconds. Individual views refresh
+every four seconds. At most two organizer password checks run concurrently
+to limit local memory use during sign-in.
+
+The burst authenticates all 90 judges before releasing them together for one
+assignment request each. No visits are saved. With 331 projects and exclusive
+initial reservations, expect 66 assigned batches and 24 waiting judges.
+
+Double and stress grow the roster while keeping the same 331 projects.
+Stress stages judge sessions before Locust starts. It checks for HTTP 429
+after every 180 sign-ins and waits 301 seconds before continuing. Allow
+about ten additional minutes for these two login windows. Organizer login
+remains part of the timed workload.
+
+## Reading results
+
+Each run writes `config.json` and Locust CSVs to a new directory under
+`performance/results/`. For all scenarios except smoke, `workflow.json`
+records final request counts, assignment responses by status, acknowledged
+submissions, the last status observed per judge (grouped by status), completed
+waits in seconds, and the count still waiting when
+the timer expired. Waits start when a judge observes unavailable work and
+end on assignment. This includes judges who see too few eligible teams to
+start another batch. The burst report includes the elapsed time between
+the first and last client starting a batch request, in milliseconds. These
+measurements are separate from HTTP latency. The last CSV sample
+can precede shutdown, so use the workflow report for exact counts.
+
+The runner checks dashboard totals after Locust drains in-flight requests.
+An unfinished batch at a timed cutoff is valid. Each submitted batch must
+account for five reviews and six points. A full event can fit 264 whole
+batches, leaving four of the 1,324 review slots unused. The runner does
+not assume that a timed workload will exhaust the event.
+
+## Smoke test checks
+
+1. Start PostgreSQL 17 on loopback port 5433 with temporary in-memory storage,
+   enable and query `pg_stat_statements`, and migrate to Alembic head.
+2. Seed one building, 331 projects, 90 checked-in judges, and 15 organizer
+   accounts. Issue codes through the API and start live judging. The event
+   targets four reviews per project and allows five batches per judge.
+3. Start one Uvicorn worker on loopback port 8001. The test sets a 15-second
+   keep-alive timeout so idle connections can span five-second polling intervals.
+4. Run four judges and one organizer for two minutes against FastAPI. Judges
+   save a visit and notes on each of the first five status checks, rank three
+   projects, submit once, then continue polling. The organizer polls the dashboard.
+5. Check Locust request counts and failures, then use a separate organizer
+   session to verify four distinct judges submitted one batch each, 20 reviews,
+   24 points, no pending reviews, and no active batches.
+
+The command exits nonzero on failure. Inspect the CSV files under
+`performance/results/<UTC timestamp>-<random suffix>/` for request statistics,
+history, failures, and exceptions. A successful smoke run validates the workflow.
+Use longer workloads with more users before drawing conclusions about capacity.
+
+## Isolation and cleanup
+
+Each invocation uses a unique Compose project, fresh credentials, and a private
+temporary directory for the login manifest. The runner explicitly supplies its
+own database URL. The seeder rejects other database targets and existing events.
+The runner stops its server and removes its Compose project on normal exit or
+failure. After a forced kill, check `docker compose ls` for the matching
+`judging-perf-<run ID>` project before starting again. No development database
+reset is required.
+
+Run all offline checks with `performance/.venv/bin/python -m unittest discover -s performance`.
+Using `python3` without Locust skips the three simulated judge tests.

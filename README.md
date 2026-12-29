@@ -2,7 +2,7 @@
 
 Run hackathon judging from check-in to finalist selection. Judges use their phones to find projects and rank each batch. Organizers can see which buildings still need help and how many teams have reached their review target.
 
-[For judges](#for-judges) · [For organizers](#for-organizers) · [Scoring](#scoring) · [Run locally](docs/setup.md) · [Architecture](docs/architecture.md)
+[For judges](#for-judges) · [For organizers](#for-organizers) · [Scoring](#scoring) · [Run locally](docs/setup.md) · [Architecture](docs/architecture.md) · [Performance testing](performance/README.md)
 
 ![Live judging dashboard showing review progress and team coverage in two buildings](docs/screenshots/dashboard.png)
 

@@ -1,0 +1,17 @@
+services:
+  db:
+    image: postgres:17-bookworm
+    command: ["postgres", "-c", "shared_preload_libraries=pg_stat_statements"]
+    ports:
+      - "127.0.0.1:5433:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    environment:
+      POSTGRES_USER: judging_perf
+      POSTGRES_DB: judging_perf
+      POSTGRES_PASSWORD: ${PERF_PASSWORD:?Run through performance/run.py}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h localhost -U judging_perf -d judging_perf"]
+      interval: 1s
+      timeout: 3s
+      retries: 45

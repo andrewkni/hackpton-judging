@@ -1,0 +1,210 @@
+"""Provision and tear down private local FastAPI workloads."""
+import argparse
+import csv
+import json
+import os
+import secrets
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+
+from scenarios import SCENARIOS
+
+ROOT = Path(__file__).resolve().parent
+BACKEND = ROOT.parent / "backend"
+PYTHON = BACKEND / ".venv/bin/python"
+LOCUST = ROOT / ".venv/bin/python"
+ORIGIN = "http://127.0.0.1:8001"
+
+
+@contextmanager
+def api_server(env):
+    import httpx
+
+    server = subprocess.Popen([PYTHON, "-m", "uvicorn", "main:app", "--host", "127.0.0.1",
+                               "--port", "8001", "--workers", "1", "--no-access-log",
+                               "--timeout-keep-alive", "15"],
+                              cwd=BACKEND, env=env)
+    try:
+        with httpx.Client(base_url=ORIGIN, trust_env=False) as client:
+            for _ in range(100):
+                if server.poll() is not None:
+                    raise RuntimeError("FastAPI stopped during startup")
+                try:
+                    if client.get("/openapi.json", timeout=1).is_success:
+                        break
+                except httpx.TransportError:
+                    pass
+                time.sleep(0.1)
+            else:
+                raise RuntimeError("FastAPI did not become ready")
+            yield client
+    finally:
+        server.terminate()
+        server.wait(timeout=15)
+
+
+def run(tmp, name, profile, seconds, seed):
+    import psycopg
+    from cryptography.fernet import Fernet
+
+    scenario = SCENARIOS[name]
+    with socket.socket() as probe:
+        probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        probe.bind(("127.0.0.1", 8001))
+
+    run_id = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(4)
+    results = ROOT / "results" / run_id
+    results.mkdir()
+    config = dict(scenario=name, profile=profile, seconds=seconds, seed=seed,
+                  judges=scenario.judges, organizers=scenario.organizers)
+    (results / "config.json").write_text(json.dumps(config, indent=2))
+    password = secrets.token_hex(24)
+    url = f"postgresql://judging_perf:{password}@127.0.0.1:5433/judging_perf"
+    manifest = tmp / "users.json"
+    compose = ["docker", "compose", "-f", str(ROOT / "compose.yaml"), "-p", "judging-perf-" + run_id]
+    docker_env = dict(os.environ, PERF_PASSWORD=password)
+    env = dict(docker_env, DATABASE_URL=url, APP_ORIGIN=ORIGIN, PYTHONPATH=str(BACKEND),
+               PERF_SCENARIO=name, PERF_MANIFEST=str(manifest), JUDGE_CODE_ENCRYPTION_KEY=Fernet.generate_key().decode())
+
+    def backend(*args):
+        subprocess.run([PYTHON, *args], cwd=BACKEND, env=env, check=True)
+
+    backend("-c", "import optimizer._native")
+    try:
+        subprocess.run([*compose, "up", "-d", "--wait", "db"], env=docker_env, check=True)
+        with psycopg.connect(url) as db:
+            db.execute("CREATE EXTENSION pg_stat_statements")
+            db.execute("SELECT count(*) FROM pg_stat_statements")
+        backend("-m", "alembic", "upgrade", "head")
+        backend(ROOT / "seed.py")
+        users = json.loads(manifest.read_text())
+        with api_server(env) as client:
+            if scenario.judges > 180:
+                stage_sessions(client, users, scenario.judges)
+                manifest.write_text(json.dumps(users))
+            print(f"Running {name} ({profile}). Results in {results}", flush=True)
+            script = "smoke.py" if name == "smoke" else "locustfile.py"
+            report = results / "workflow.json"
+            load_env = dict(os.environ, PERF_MANIFEST=str(manifest), PERF_PROFILE=profile,
+                            PERF_SCENARIO=name, PERF_SEED=str(seed), PERF_REPORT=str(report))
+            subprocess.run([LOCUST, "-m", "locust", "-f", script, "--headless",
+                            "--host", ORIGIN, "-u", str(scenario.users), "-r", "10",
+                            "-t", f"{seconds}s", "--stop-timeout", "35", "--only-summary",
+                            "--csv", str(results / name)], cwd=ROOT, env=load_env, check=True)
+            client.post("/api/organizer-accounts/login", json=users["organizers"][0]).raise_for_status()
+            dashboard = client.get(f"/api/events/{users['event']}/live/dashboard").raise_for_status().json()
+            if name == "smoke":
+                with (results / "smoke_stats.csv").open(newline="") as stats:
+                    validate_requests(csv.DictReader(stats))
+                validate(dashboard)
+            else:
+                validate_event(name, json.loads(report.read_text()), dashboard)
+
+    finally:
+        subprocess.run([*compose, "down"], env=docker_env, check=True)
+
+
+def stage_sessions(client, users, count):
+    """Respect the shared-IP limit of 180 attempts per five minutes."""
+    sessions = []
+    for index, code in enumerate(users["codes"][:count]):
+        payload = {"event_id": users["join"], "code": code}
+        if index and index % 180 == 0:
+            # Confirm the next valid account is rate limited outside the measured run.
+            if client.post("/api/judge-access/redeem", json=payload).status_code != 429:
+                raise RuntimeError("Expected shared-IP throttling after 180 logins")
+            print(f"Authenticated {index} judges. Waiting for the next login window.", flush=True)
+            time.sleep(301)
+        response = client.post("/api/judge-access/redeem", json=payload)
+        sessions.append(response.raise_for_status().cookies["judge_session"])
+    users["sessions"] = sessions
+
+
+def validate_event(name, report, dashboard):
+    scenario = SCENARIOS[name]
+    counts = report["requests"]
+    judges, teams = dashboard["judges"], dashboard["teams"]
+    batches = report["submissions"]
+    active = [j["batch"] for j in judges if j["batch"]]
+    pending = sum(t["pending"] for t in teams)
+    if (report["failures"] or dashboard["event_status"] != "live" or len(teams) != 331
+            or len(judges) != max(90, scenario.judges)
+            or counts.get("Judge login", 0) != (0 if scenario.judges > 180 else scenario.judges)
+            or counts.get("Organizer login", 0) != scenario.organizers):
+        raise RuntimeError("Incomplete sign-in or incorrect event state")
+    if name == "burst":
+        if (counts.get("Acquire batch") != 90 or len(active) != 66
+                or report["assignments"] != {"judging": 66, "waiting": 24}):
+            raise RuntimeError("Expected 66 assignments and 24 waiting judges")
+    elif (counts.get("Dashboard", 0) < scenario.organizers
+          or counts.get("Judge status", 0) < scenario.judges or (not active and not batches)):
+        raise RuntimeError("Missing user activity")
+    if (counts.get("Submit ranking", 0) != batches
+            or counts.get("Save visit", 0) != 5 * batches + pending
+            or counts.get("Autosave notes", 0) < counts.get("Save visit", 0)
+            or report["assignments"].get("judging", 0) != batches + len(active)
+            or any(j["completed_batches"] > 5 for j in judges)
+            or sum(j["completed_batches"] for j in judges) != batches
+            or sum(t["submitted"] for t in teams) != 5 * batches
+            or sum(t["points"] for t in teams) != 6 * batches
+            or any(t["submitted"] + t["pending"] > 4 for t in teams)
+            or pending != sum(b["resolved"] for b in active)):
+        raise RuntimeError("Dashboard and acknowledged submissions disagree")
+    print(f"Verified {batches} submissions, {len(active)} active batches, "
+          f"{report['waiting_at_stop']} waiting judges.")
+
+
+def validate_requests(rows):
+    counts = {}
+    for row in rows:
+        if int(row["Failure Count"]):
+            raise RuntimeError(f"Request failures in {row['Name']}")
+        counts[row["Name"]] = int(row["Request Count"])
+    expected = {"Judge login": 4, "Organizer login": 1, "Acquire batch": 4,
+                "Save visit": 20, "Submit ranking": 4}
+    if any(counts.get(name) != count for name, count in expected.items()):
+        raise RuntimeError(f"Incomplete smoke workflow: {counts}")
+    if counts.get("Dashboard", 0) < 2 or counts.get("Judge status", 0) < 20:
+        raise RuntimeError("Missing dashboard or status polls")
+
+
+def validate(dashboard):
+    teams = dashboard["teams"]
+    judges = dashboard["judges"]
+    if (dashboard["event_status"] != "live" or len(teams) != 331 or len(judges) != 90
+            or any(j["batch"] for j in judges)
+            or sorted(j["completed_batches"] for j in judges) != [0] * 86 + [1] * 4
+            or sum(t["submitted"] for t in teams) != 20 or any(t["pending"] for t in teams)
+            or sum(t["points"] for t in teams) != 24):
+        raise RuntimeError("Smoke test dashboard totals failed validation")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("scenario", choices=SCENARIOS)
+    parser.add_argument("--profile", choices=["accelerated", "realistic"])
+    parser.add_argument("--duration", type=int, help="override workload duration in seconds")
+    parser.add_argument("--seed", type=int, default=42)
+    args = parser.parse_args()
+    if args.scenario in ("smoke", "burst") and (args.profile or args.duration is not None):
+        parser.error("Smoke and burst have fixed timing")
+    if args.duration is not None and args.duration < 60:
+        parser.error("Allow at least 60 seconds for ramp-up and polling")
+    profile = args.profile or ("accelerated" if args.scenario == "smoke" else "realistic")
+    seconds = args.duration or SCENARIOS[args.scenario].seconds
+    if not PYTHON.exists():
+        parser.error("Set up backend/.venv first (see docs/setup.md)")
+    if Path(sys.prefix) != BACKEND / ".venv":
+        os.execv(PYTHON, [str(PYTHON), __file__, *sys.argv[1:]])
+    if not LOCUST.exists():
+        subprocess.run([PYTHON, "-m", "venv", ROOT / ".venv"], check=True)
+    subprocess.run([LOCUST, "-m", "pip", "install", "-q", "-r", ROOT / "requirements.txt"], check=True)
+    with tempfile.TemporaryDirectory() as directory:
+        run(Path(directory), args.scenario, profile, seconds, args.seed)
+    print("Benchmark validation passed.")
