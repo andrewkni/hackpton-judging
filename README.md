@@ -1,131 +1,67 @@
-# HackPrinceton Judging
+# HackPrinceton Judging App
 
-A web platform for assigning projects to judges, collecting rankings, and tracking judging progress at HackPrinceton.
+Run hackathon judging from check-in to finalist selection. Judges use their phones to find projects and rank each batch. Organizers can see which buildings still need help and how many teams have reached their review target.
 
-[Project plan](PLAN.md) · [UI prototype](docs/layout.html)
+[For judges](#for-judges) · [For organizers](#for-organizers) · [Scoring](#scoring) · [Run locally](docs/setup.md) · [Architecture](docs/architecture.md)
 
-## Local event setup API
+![Live judging dashboard showing review progress and team coverage in two buildings](docs/screenshots/dashboard.png)
 
-From the project root with Docker running and Python 3.13 installed, run
+*Sample event with 80% of reviews submitted and 60% of teams fully reviewed. The building breakdown shows where more visits are needed.*
 
-```sh
-docker compose up -d --wait db
-cd backend
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
-cp -n .env.example .env
-alembic upgrade head
-fastapi dev main.py
-```
+## For judges
 
-Create the owner account before accessing setup. Run `python -m pytest -q` from the activated backend environment with PostgreSQL running.
+Open the link your organizer shared and choose **Judge sign-in**. You’ll need the event ID and your personal code from check-in. Company representatives use the same sign-in.
 
-## Organizer frontend
+1. **Try the practice round.** Practice rankings and notes stay on your device. Once you finish, the app remembers your completion and switches to live judging when it starts.
+2. **Get a batch.** Visit the five projects listed for your building. If a team is presenting to another judge, visit another table and come back.
+3. **Confirm each visit.** Choose **Evaluated** after the presentation or **Absent** if the team is missing. Double-check before confirming. Only an organizer can correct a submitted result.
+4. **Rank and submit.** Live notes save automatically. Rank your top three evaluated projects, or all of them if you saw fewer than three. Submit the batch to count your reviews.
+5. **Keep the page open.** The app checks for your next batch automatically. If general judging ends, stay for final judging instructions.
 
-Keep FastAPI running on port 8000. In another terminal from the project root, use Node.js 24 and run
+<details>
+<summary>See the judge’s visit list</summary>
 
-```sh
-cd frontend
-npm ci
-npm run dev
-```
+<img src="docs/screenshots/judge.png" width="380" alt="Judge view with two completed visits and three remaining tables">
 
-Open [event setup](http://127.0.0.1:3000/admin/setup). Next.js forwards /api requests to FastAPI.
+</details>
 
-## Hackathon settings
+**Lost your code?** Ask an organizer for a replacement. Signing in on another device ends your previous session. You can resume a saved live batch.
 
-New events default to five batches per judge, four reviews per team and five projects per batch. You can change the review target and batch limit during live judging. Each batch has five projects. New assignments use the updated settings. In-progress batches keep their projects and every submitted review counts toward the team's average. Each judge awards 3, 2 and 1 points to their top three evaluated projects. The batch limit counts submitted live batches.
+## For organizers
 
-## Devpost import
+Choose **Organizer sign-in** and enter your username or email and password. There’s no public sign-up. If you need access, contact the app owner. [Owner setup and password reset](docs/setup.md#2-organizer-access)
 
-On **Venues & tables**, add buildings and rooms. Save each room’s table numbers as ranges or lists such as `1-20, 25, 30-35`. During setup, **Move tables** relocates tables and their assigned projects together. On **Teams & Devpost**, choose **Import Devpost CSV**. Teams receive event-specific IDs. **Delete table assignments** clears placements for this event while keeping IDs, project data and the venue map. New submissions remain unassigned until you select **Assign table numbers**. Automatic assignment requires all teams to be unassigned and lets you enter overrides before previewing and saving. Remaining projects fill free tables in submission URL order. Edit table numbers in the roster and save together to swap locations. Clear a cell to unassign a team. Try the [sample CSV](docs/examples/devpost.csv) in a test event. Review the column mapping and project preview before importing. The preview makes no writes. Use UTF-8 CSV up to 30 MB, 20,000 rows and 1,000 projects.
+| Step | What to do |
+| --- | --- |
+| Hackathon settings | Create an event in **My Events**. Set tracks, reviews per team and batches per judge. The defaults are four reviews and five batches. |
+| Venues & tables | Add buildings and rooms. Enter table numbers as lists or ranges such as `1-20, 25, 30-35`. |
+| Judges & check-in | Add judges, assign buildings and generate personal codes. Check judges in before they sign in. Share the event ID with everyone and each code privately. |
+| Teams & Devpost | Preview the [sample CSV](docs/examples/devpost.csv) in a test event. Import your roster, then preview and save table assignments. |
+| Practice round | Open practice, monitor completion and close the round before starting live judging. |
+| Live judging | Resolve checklist blockers and start judging. Use **Judges**, **Teams** and **Batch log** to investigate delays or correct results. |
+| Finalist selection | Review each main track. Check for missing reviews before choosing finalists. |
 
-Rows sharing a submission URL form one project with one main track and any number of sponsor entries from Opt-In Prize. Keep Opt In separate. With Project Status mapped, nonempty statuses other than Submitted and its parenthesized variants are skipped. Fix conflicting tracks in the file before retrying.
+> [!IMPORTANT]
+> Importing a Devpost CSV replaces the event’s project roster, sponsor entries and table assignments. Previewing is safe. The venue map stays in place.
 
-A successful import replaces the current event’s project roster, sponsor entries, and table assignments. The venue map stays in place. Import is available during setup only.
+**Ending judging** puts unfinished batches on hold. Only submitted reviews count. Reopen judging to let judges resume, or correct a submitted ballot in **Batch log** with a reason.
 
-## Organizer account
+## Scoring
 
-From the activated backend environment, run `alembic upgrade head`, then `python create_owner.py`. Enter your email, username, and password. Sign in on `/admin/setup` with your username or email and password. To reset the password, rerun the command with the same email and username. This signs out the owner's existing sessions.
+First, second and third earn **3, 2 and 1 points**. Other evaluated projects receive zero. A team’s first submitted absence is excused. Each later absence counts as one zero-point review.
 
-Set `APP_ORIGIN` in `backend/.env` to the exact browser address. Use HTTPS when the app is shared outside localhost.
+**Finalist selection** sorts each main track by average points per counted review. For example, two firsts, a second and an unranked evaluation give a team 8 points across 4 reviews, or **2.00 out of 3**. Teams without reviews appear last.
 
-### Render staging
+![Finalist selection showing a sample Education track with review counts and average points](docs/screenshots/finalists.png)
 
-The root `render.yaml` defines a free staging frontend, API and PostgreSQL database in Oregon. In Render, create a **New Blueprint Instance**, connect this repository and the branch you want to deploy, then apply the Blueprint. Render asks for `JUDGE_CODE_ENCRYPTION_KEY`; generate one locally with:
+## If the app goes offline
 
-```sh
-cd backend
-python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'
-```
+Download a snapshot with **Export spreadsheet** before judging and periodically during the event. Import the latest XLSX into Google Sheets and share one copy with the organizing team. Reconcile submissions since the download before dispatching more judges.
 
-Keep that value in Render only. The API runs Alembic migrations at startup and receives the database's internal connection URL. The frontend and API URLs are wired into `API_ORIGIN` and `APP_ORIGIN` automatically.
+The spreadsheet uses its own assignment and scoring rules. Edits don’t sync back to the app. [Manual dispatch and recovery instructions](docs/architecture.md#spreadsheet-recovery)
 
-After the services are ready, copy the database's **External Database URL** from Render. In a local terminal, temporarily set `DATABASE_URL` to that URL and run `python create_owner.py` from `backend` to create the staging organizer account. Then unset `DATABASE_URL`. Do not put the external URL in Git or use the staging database for live event data.
+## Development
 
-This free setup is for short-lived development review: web services sleep when idle and the free Postgres database expires after 30 days. Upgrade the services and database in Render if the staging data needs to persist.
-
-### Judge check-in and practice round
-
-1. Open **Judges & check-in** and select **Generate personal codes** to fill the **Personal code** column. Active codes stay visible after refresh. Download the judge names and codes as a CSV when needed. Give each judge their own code at check-in. Use **Code** beside a judge to issue an individual replacement.
-2. Share the event ID at the judging meeting. Judges enter it with their personal code on `/judge` after check-in. They can use the same code to sign in again while the event is open. Each sign-in replaces the judge's previous session. Unchecking a judge signs them out and blocks sign-in until they check in again. Issuing a replacement invalidates the old code.
-3. Assign buildings and open **Practice round**. Signed-in judges can wait on the portal and will see the practice batch when it becomes available. Practice outcomes, rankings and notes stay in the browser and are discarded when judges leave or reload. They never affect live judging.
-
-Sign in as the organizer to issue judge codes. Set `APP_ORIGIN` to the shared HTTPS frontend address before the meeting. Local loopback addresses only work on the machine running the app.
-
-For a fresh installation, generate a key with `python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'`. Keep it in `JUDGE_CODE_ENCRYPTION_KEY` in `backend/.env` or the deployment secret store, then restart FastAPI. Use the same key across restarts.
-
-### Live judging
-
-Close practice, resolve the checklist in **Live judging**, and select **Start live judging**. Judges request full batches of eligible teams in their building, displayed in table order.
-
-Use the **Judges** and **Teams** views to monitor progress and pause or resume assignments. Pausing preserves existing work. **Abandon batch** releases the remaining reservations, discards that batch's pending reviews, and pauses the judge.
-
-### Spreadsheet backup and recovery
-
-Select an event and click **Export spreadsheet**. The filename includes the
-snapshot time in UTC. Import the XLSX into Google Sheets to use the original
-manual judging formulas. Share one copy with the organizers and reconcile
-any updates since the download. Edits stay in the spreadsheet.
-
-In **Judge Dispatch**, enter a judge in column B of the next empty row.
-Copy **Next 5** from E–I for the appropriate building and paste values only
-into D–H of that judge's row. Enter the winning table numbers in I–K.
-Column L calculates the status. The first pick scores the row.
-
-The export uses current table numbers for past visits. Submitted batches
-include the final picks. Active batches have blank picks, and abandoned
-batches and practice rounds are omitted. As in the manual log, absences
-go in Notes and unpicked tables receive zero on scored rows. Use **Skip?**
-in the settings sheet to remove a table from suggestions. The spreadsheet
-uses its own dispatch and ranking formulas, including its own review target.
-
-### Live judging absences
-
-The first submitted absence for a team releases its review slot without a score.
-Each later absence counts as one review worth zero points in the team's average.
-An active batch holds the team until submission. Abandoned batches do not count.
-The Teams tab shows submitted absences. In the batch log, a dash means no score
-and a zero counts toward the review target. Previously excused absences keep
-their original scores and count toward the team's absence history.
-
-### Batch selector
-
-See [How the batch optimizer chooses a batch](docs/batch-optimizer.md) for a worked example and a walkthrough of the C++ search.
-
-Edit [selector.cpp](backend/optimizer/selector.cpp) to change the selection policy. Both judge and organizer requests use the same selector. Python supplies eligible teams in table order and checks the result before reserving teams. Each [candidate](backend/optimizer/selector.hpp) has a stable event-local team number, current table number, submitted review count and pending review count. Return five distinct **team numbers** in visit order for a five-team request.
-
-The selector shortlists up to 20 teams with the fewest submitted plus pending reviews, shuffling ties. It compares every five-team combination by total review load, then the number of repeated team pairs across active and submitted batches, then the span between table numbers. Exact ties are random. Python uses the same policy when the extension is absent. CI builds the extension before running backend tests.
-
-From the repository root, with a C++20 compiler installed, run
-
-```sh
-cd backend
-source .venv/bin/activate
-python -m pip install -r optimizer/requirements.txt
-cmake -S optimizer -B optimizer/build -DCMAKE_BUILD_TYPE=Release
-cmake --build optimizer/build
-```
-
-After C++ edits, rerun `cmake --build optimizer/build` from `backend` and restart FastAPI. If you change candidate fields, update [bindings.cpp](backend/optimizer/bindings.cpp) and the Python fallback alongside the header.
+- [Local setup, owner access and Render staging](docs/setup.md)
+- [Architecture, event lifecycle and data model](docs/architecture.md)
+- [How the batch optimizer works](docs/batch-optimizer.md)

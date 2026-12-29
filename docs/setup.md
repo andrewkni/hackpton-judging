@@ -1,0 +1,113 @@
+# Installation and owner access
+
+[Event-day guide](../README.md) · [Architecture](architecture.md) · [Render staging](#render-staging)
+
+## Local development
+
+Use Docker Compose, Python 3.13 and Node.js 24. Start in the repository root. Docker runs PostgreSQL 17 on port 5432. FastAPI and Next.js run in separate terminals.
+
+### 1. Prepare the API
+
+```sh
+docker compose up -d --wait db
+cd backend
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+cp -n .env.example .env
+```
+
+For a new installation, generate a key once in the activated environment.
+
+```sh
+python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'
+```
+
+In `backend/.env`, uncomment `JUDGE_CODE_ENCRYPTION_KEY` and paste the value after the equals sign. Keep the same key across restarts so the organizer can read previously issued codes. Keep secrets out of Git.
+
+Check that `DATABASE_URL` points to the intended local database. An exported shell variable takes precedence over the file.
+
+### 2. Organizer access
+
+From the activated backend environment, apply migrations and create the installation owner.
+
+```sh
+alembic upgrade head
+python create_owner.py
+```
+
+Enter an email, a username (3–32 characters) and a password (15–128 characters). Sign in with the username or email and password. The app has one owner and no public registration.
+
+**Reset a password or clear a lockout** by running `python create_owner.py` against the same database with the existing email, the same username and a new password. This ends existing owner sessions. Entering a different username renames the account.
+
+Start the API in this terminal.
+
+```sh
+fastapi dev main.py
+```
+
+### 3. Start the frontend
+
+In a second terminal, from the repository root, run
+
+```sh
+cd frontend
+npm ci
+npm run dev
+```
+
+Open [the home page](http://127.0.0.1:3000), choose **Organizer sign-in** and create a test event. Try the [sample Devpost CSV](examples/devpost.csv).
+
+**“Open the app from its configured address”** means the browser origin differs from the API’s `APP_ORIGIN`. The default is `http://127.0.0.1:3000`. Match the scheme, host and port exactly. Restart FastAPI after changing the value. For phones, use a shared HTTPS address. Loopback on a phone points to the phone itself.
+
+## Render staging
+
+The [Blueprint](../render.yaml) defines two web services and PostgreSQL using free plans in Oregon. Use staging for development with sample data. Free services can sleep and the database is temporary.
+
+1. Create a Blueprint instance from the repository and branch you want to preview. Supply a separate `JUDGE_CODE_ENCRYPTION_KEY` using the generator above.
+2. The API gets the internal database URL and runs migrations at startup. The Blueprint sets `API_ORIGIN` on the frontend and `APP_ORIGIN` on the API.
+3. Once migrations finish, copy the staging database’s **External Database URL**. From a local activated backend environment in zsh or bash, run the following and paste the URL at the hidden prompt.
+
+```sh
+printf 'Staging database URL: '
+read -rs staging_url
+printf '\n'
+DATABASE_URL="${staging_url:?Missing staging URL}" python create_owner.py
+unset staging_url
+```
+
+4. Open the frontend’s HTTPS URL and sign in with the staging owner. Use that same URL on your phone.
+
+## Batch selector
+
+The Python selector works without a compiler. To build the optional C++20 extension from the repository root, run
+
+```sh
+cd backend
+source .venv/bin/activate
+python -m pip install -r optimizer/requirements.txt
+cmake -S optimizer -B optimizer/build -DCMAKE_BUILD_TYPE=Release
+cmake --build optimizer/build
+python -c "import optimizer._native"
+```
+
+Rebuild after C++ changes and restart FastAPI. Keep the [C++ search](../backend/optimizer/selector.cpp) and [Python fallback](../backend/optimizer/reference.py) in sync. If candidate fields change, update the [bindings](../backend/optimizer/bindings.cpp) too.
+
+## Checks
+
+Use a separate disposable PostgreSQL database for backend tests. From the activated backend directory with `DATABASE_URL` pointing to that database, run
+
+```sh
+alembic upgrade head
+RUN_EVENT_REHEARSAL=1 python -m pytest -q
+```
+
+From the frontend directory, run
+
+```sh
+node --test tests/*.test.mjs
+npm run typecheck
+npm run build
+```
+
+The [CI workflow](../.github/workflows/ci.yml) also builds the native selector before running the backend suite.

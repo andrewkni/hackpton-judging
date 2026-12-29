@@ -16,7 +16,7 @@ Python selects active teams in that building and excludes teams that:
 - Another batch currently holds for a visit.
 - Have all configured review slots occupied.
 
-Marking a team **Evaluated** releases the visit hold immediately. The review counts as pending until the judge submits the batch, so another judge can visit if a slot remains. Marking a team **Absent** keeps the hold until the batch ends and earns no review.
+Marking a team **Evaluated** releases the visit hold immediately. The review counts as pending until the judge submits the batch, so another judge can visit if a slot remains. Marking a team **Absent** keeps the hold until the batch ends. The first submitted absence frees the review slot. Each later absence counts as a zero-point review.
 
 If fewer than five teams qualify, Python returns the judge's current status without creating a partial batch. Otherwise, it calls `select_batch(candidates, 5, history)` through [pybind11](../backend/optimizer/bindings.cpp).
 
@@ -134,4 +134,4 @@ At the maximum shortlist size, the search evaluates `20 choose 5 = 15,504` combi
 
 Python checks that the result contains exactly five distinct eligible team numbers, then saves the batch and reserves a review slot for each team in the same transaction. A retry returns the saved batch even if a fresh search could have broken a tie differently.
 
-The [Python fallback](../backend/optimizer/__init__.py) implements the same selection rules when the native extension is absent. If you change the policy, update both versions and follow the [build instructions](../README.md#batch-selector) to rebuild the extension.
+The [Python fallback](../backend/optimizer/reference.py) implements the same selection rules when the native extension is absent. If you change the policy, update both versions and follow the [build instructions](setup.md#batch-selector) to rebuild the extension.
