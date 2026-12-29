@@ -69,3 +69,7 @@ The **HackPrinceton team** designed the judging process. The app borrows from [P
 - [Local setup, owner access and Render staging](docs/setup.md)
 - [Architecture, event lifecycle and data model](docs/architecture.md)
 - [How the batch optimizer works](docs/batch-optimizer.md)
+
+## License
+
+This project's source code is licensed under the [MIT License](LICENSE).
