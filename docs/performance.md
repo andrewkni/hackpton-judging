@@ -7,6 +7,137 @@ and result files. These checks exercise one local FastAPI worker with the native
 selector and PostgreSQL 17. Locust runs on the same machine. The frontend target includes the Next.js proxy. Browser rendering and hosted
 network latency are outside these measurements.
 
+## Fresh start at expected load
+
+**The longest waits were for the first batch.** Run `20261229-232448-54d0e1cc`
+validated 40,472 requests with zero failures. All 90 judges submitted once
+and had a second batch at the 30-minute cutoff. The run recorded 180
+assignments, 585 confirmed visits, 628 note saves and 5,020 dashboard polls.
+
+| Completed waits | Count | Median | Longest | Total judge minutes |
+| --- | ---: | ---: | ---: | ---: |
+| First batch | 24 | 4m 49s | 8m 03s | 132.2 |
+| Second batch | 29 | 47s | 2m 46s | 30.4 |
+
+Each batch reserves five distinct projects until individual visits are
+confirmed. With 331 projects, 66 judges can start immediately. The remaining
+24 need projects to be released. Eleven waited over five minutes. The split
+uses completion order in `workflow.json`. The last acquisition before the
+first submission occurred at 8m 11s and the first submission at 17m 31s.
+The 76 waiting responses include retries. Only 53 distinct waits completed.
+The 47 unfinished waits in the mid-event run make a direct comparison of
+completed waits alone misleading.
+
+| Request | Fresh p95 (ms) | Mid-event p95 (ms) | Target (ms) |
+| --- | ---: | ---: | ---: |
+| Judge status | 43 | 49 | 250 |
+| Acquire batch | 52 | 60 | 1,000 |
+| Autosave notes | 32 | 36 | 300 |
+| Save visit | 32 | 38 | 300 |
+| Submit ranking | 41 | 52 | 500 |
+| Dashboard | 78 | 100 | 500 |
+
+After the first minute, mean API CPU was 19.03% of one core, database CPU
+8.64% and API memory 108.50 MiB. Both runs used 90 judges and 15 mixed
+organizers on the local backend. The fresh run used revision `52b2478a9b3d`
+with uncommitted changes. Reproduce with
+`python3 performance/run.py expected --state fresh --seed 42`.
+
+Keep 4D and 4E deferred. If opening waits matter, compare staggered starts
+against the current opening. Measure time from the scheduled event start
+to first assignment and total reviews completed so a later login cannot
+hide lost judging time.
+
+## Mid-event expected load
+
+**Defer dashboard changes. Investigate judge wait times separately.** Run
+`20261229-225157-a2662d30` validated 40,286 requests with zero failures.
+This was one 30-minute realistic run with 90 judges, 15 organizers doing
+mixed tasks, 331 projects and 132 prior batches. It used the local backend
+on revision `52b2478a9b3d` with uncommitted changes, seed 42 and one worker.
+Reproduce with `python3 performance/run.py expected --state mid --seed 42`.
+
+| Request | Count | p95 (ms) | Target (ms) |
+| --- | ---: | ---: | ---: |
+| Judge status | 32,207 | 49 | 250 |
+| Acquire batch | 220 | 60 | 1,000 |
+| Autosave notes | 561 | 36 | 300 |
+| Save visit | 534 | 38 | 300 |
+| Submit ranking | 89 | 52 | 500 |
+| Dashboard | 5,001 | 100 | 500 |
+| Batch log | 1,058 | 57 | — |
+
+After the first minute, API and database CPU averaged 21.78% and 8.75% of
+one core respectively. API memory averaged 110.16 MiB. Dashboard eligibility
+accounted for 5.5% of summed dashboard request time. The late dashboard
+comparison had a different organizer mix and starting state, so it cannot
+isolate the effect of judge activity here.
+
+Of 220 batch requests, 132 returned assignments and 88 returned waiting
+responses. Judges submitted 89 batches, leaving 221 submitted and 43 active.
+At the cutoff, 47 judges were waiting. With 264 batches assigned or submitted,
+only four review slots remained outside those batches, too few for another
+five-project batch.
+
+Across 28 completed waits, the median was 4m 24s and p95 was 8m 07s.
+These measure time until work became available and was acquired. They exclude
+ongoing waits at cutoff. Compare with a fresh start to assess how long judges
+wait when the event still has plenty of reviews left.
+
+## Dashboard polling comparison
+
+**Keep the current dashboard for the next staging run.** Fourteen extra
+organizers added about 0.16 CPU cores of sustained API work locally. All
+measured judge and dashboard p95s stayed below the provisional targets.
+If staging shows CPU pressure, try sharing a snapshot among overlapping
+requests for the same event (4E) first.
+
+Both [dashboard scenarios](../performance/README.md#choose-a-workload)
+ran for 30 minutes each in real time with 90 judges, 331 projects, 237 prior
+batches, seed 42 and one native FastAPI worker on revision `52b2478a9b3d`.
+Organizers signed in and polled only the dashboard. Each run validated
+27 new submissions and 135 visits, reaching 264 batches. Most judges spent
+the run waiting for work. There were only 27 ranking samples per run.
+
+| Local measurement | 1 organizer | 15 organizers |
+| --- | ---: | ---: |
+| Run | `20261229-214818-17e3a8b9` | `20261229-221835-b838d126` |
+| Total requests / failures | 33,015 / 0 | 37,925 / 0 |
+| Dashboard requests and rebuilds | 353 | 5,290 |
+| Dashboard requests per second | 0.20 | 2.94 |
+| Dashboard response bodies, MB | 31.10 | 466.11 |
+| Dashboard p95, ms | 120 | 130 |
+| Judge status p95, ms | 45 | 73 |
+| Acquire batch p95, ms | 71 | 71 |
+| Autosave notes p95, ms | 38 | 49 |
+| Save visit p95, ms | 30 | 76 |
+| Submit ranking p95, ms | 33 | 63 |
+| Dashboard rebuild p50 / p95, ms | 37.13 / 63.21 | 23.91 / 53.44 |
+| Dashboard eligibility p50 / p95, ms | 19.72 / 29.64 | 17.72 / 27.54 |
+| Dashboard DB checkout p95, ms | 3.91 | 12.36 |
+| Judge status DB checkout p95, ms | 9.52 | 11.19 |
+| Mean API CPU after first minute, % of one core | 12.24 | 28.61 |
+| Mean DB CPU after first minute, % of one core | 7.85 | 9.54 |
+| Mean API memory after first minute, MiB | 103.71 | 106.24 |
+| Peak API memory over full run, MiB | 238.73 | 368.52 |
+| Mean DB connections over full run | 5.05 | 5.09 |
+
+Both memory peaks occurred 15 seconds into startup. After the first minute
+the highest API sample was under 113 MiB in both runs. No sampled database
+lock waiters appeared. Short waits can fall between samples.
+
+In the 15-organizer run, 3,324 of 5,290 dashboard requests (62.8%) began
+while another dashboard request was in progress. Within the validated time
+window, sort dashboard timings by start time (completion minus request
+duration) and compare each start with the latest prior completion. This
+measures whole request overlap. The actual snapshot builds may overlap
+less, so the percentage cannot predict savings. Eligibility took about 21%
+of summed dashboard request time, which limits the scope of 4D.
+
+This was one run per configuration directly against the local API. Repeat
+with mixed organizer activity and more batches available before generalizing.
+The body sizes exclude Render's Brotli savings.
+
 ## Phase 2 verification
 
 On December 29, 2026, a five-minute accelerated run with 90 judges and 15
