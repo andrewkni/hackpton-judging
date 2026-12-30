@@ -8,6 +8,20 @@ Run hackathon judging from check-in to finalist selection. Judges use their phon
 
 *Sample event with 80% of reviews submitted and 60% of teams fully reviewed. The building breakdown shows where more visits are needed.*
 
+## Why use HackPrinceton Judging?
+
+- **Self-service scoring.** Judges submit rankings from their phones, saving organizers the work of collecting ballots and entering scores by hand.
+- **Automatic assignments.** Judges get their next five projects automatically, so organizers don’t have to plan routes or dispatch judges between batches.
+- **Balanced coverage and varied matchups.** The app prioritizes teams with fewer reviews, then favors fewer repeat pairings and nearby tables.
+- **Faster follow-up visits.** As soon as a judge marks a demo **Evaluated**, another judge can visit that team without waiting for the rest of the batch.
+- **3–2–1 scoring.** Judges rank their top three demos, so they don’t have to agree on what deserves an 8 out of 10.
+- **One excused absence.** A team’s first missed visit leaves its average unchanged and keeps a review slot open for another judge.
+- **Live coverage by building.** Organizers can see where teams still need reviews and move judges there during the event.
+- **Devpost import and table assignments.** Import the project roster, generate seating assignments and preview them before saving.
+- **Practice round.** Judges can rehearse a full batch on their phones without affecting live scores.
+- **Finalist selection by track.** The app calculates average scores and shows review counts alongside them so organizers can spot gaps before choosing finalists.
+- **Spreadsheet backup.** Organizers can export a snapshot and continue judging in Google Sheets if the app goes offline.
+
 ## For judges
 
 Open the link your organizer shared and choose **Judge sign-in**. You’ll need the event ID and your personal code from check-in. Company representatives use the same sign-in.
