@@ -378,10 +378,7 @@ export default function Judges({ base, eventId, buildings, hasMappedTables, edit
             name="checked_in"
             type="checkbox"
             checked={details?.checked_in}
-            disabled={
-              !judge?.personal_code ||
-              (!editable && !(live && (details?.checked_in || details?.building_id)))
-            }
+            disabled={!judge?.personal_code || (!editable && !(live && (details?.checked_in || details?.building_id)))}
             onChange={(event) => judge && saveField(judge, "checked_in", event.target.checked)}
             className="max-h-5 min-h-0! w-5! accent-orange-600"
           />

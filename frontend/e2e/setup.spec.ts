@@ -37,9 +37,11 @@ test("judge check-in, building, and personal code persist across reloads", async
   await page.getByRole("link", { name: "Judges & check-in" }).click();
   const roster = await addJudge(page);
   const checkIn = roster.getByRole("checkbox", { name: "Checked in" });
+  await expect(checkIn).toBeDisabled();
+  const issued = await issueCode(page, roster);
+  await expect(checkIn).toBeEnabled();
   await checkIn.check();
   await expect(page.getByText("1 of 1 checked in")).toBeVisible();
-  const issued = await issueCode(page, roster);
   await page.reload();
   await expect(checkIn).toBeChecked();
   await expect(roster.getByLabel("Email")).toHaveValue("alex@example.com");

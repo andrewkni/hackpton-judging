@@ -70,7 +70,8 @@ export default function Guide() {
                     </p>
                     <pre className="mt-2 overflow-x-auto rounded bg-white p-3 text-xs">{`Name,Email\nAda Lovelace,ada@example.com\nGrace Hopper,grace@example.com`}</pre>
                     <p className="mt-2">
-                      Existing judges with the same email are skipped. Personal codes are issued separately after import.
+                      Existing judges with the same email are skipped. Personal codes are issued separately after
+                      import.
                     </p>
                   </div>
                 )}
@@ -82,17 +83,19 @@ export default function Guide() {
                     </p>
                     <ul className="mt-2 list-disc space-y-1 pl-5">
                       <li>
-                        <strong>Required:</strong> Project Title (or Project Name), Submission Url (or Devpost URL / Project URL), and the main track (or Main Track).
+                        <strong>Required:</strong> Project Title (or Project Name), Submission Url (or Devpost URL /
+                        Project URL), and the main track (or Main Track).
                       </li>
                       <li>
-                        <strong>Optional:</strong> About The Project (or Description), Project Status, and Opt-In Prize (or Sponsor Track).
+                        <strong>Optional:</strong> About The Project (or Description), Project Status, and Opt-In Prize
+                        (or Sponsor Track).
                       </li>
                     </ul>
                     <p className="mt-2">
                       If a header is different, choose the matching column in the mapping section. Rows with a blank
-                      status or a Submitted status are included; other statuses are skipped. Rows sharing a Devpost
-                      URL are combined into one project, so list each sponsor prize on its own row. The Opt In column
-                      is ignored.
+                      status or a Submitted status are included; other statuses are skipped. Rows sharing a Devpost URL
+                      are combined into one project, so list each sponsor prize on its own row. The Opt In column is
+                      ignored.
                     </p>
                     <p className="mt-2">
                       Import replaces the existing project roster, sponsor entries, and table assignments. Preview

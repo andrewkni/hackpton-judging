@@ -1,5 +1,5 @@
 import { expect, test as base, type Page } from "@playwright/test";
-import { addJudge, createEvent, mapVenue, registerTeam, saved, signIn } from "./organizer";
+import { addJudge, createEvent, issueCode, mapVenue, registerTeam, saved, signIn } from "./organizer";
 
 const sync = { timeout: 15000 };
 const test = base.extend<{ other: Page }>({
@@ -60,6 +60,8 @@ test("judge check-in sync preserves an unsaved email and both edits persist", as
   for (const session of [page, other]) await session.getByRole("link", { name: "Judges & check-in" }).click();
   await expect(other.getByText("No judges added yet.")).toBeVisible();
   const roster = await addJudge(page);
+  await expect(roster.getByRole("checkbox", { name: "Checked in" })).toBeDisabled();
+  await issueCode(page, roster);
   const remote = other.getByRole("region", { name: "Judge roster" });
   const email = remote.getByLabel("Email");
   await expect(email).toHaveValue("alex@example.com", sync);
