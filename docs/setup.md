@@ -165,3 +165,22 @@ Run `npm run format` in the frontend directory to apply Prettier. CI checks form
 CI runs `npm run lint` with zero warnings allowed. Existing React Hooks and image findings are counted by file and rule in [eslint-suppressions.json](../frontend/eslint-suppressions.json). After fixing a baseline finding, run `npm run lint -- --prune-suppressions` and commit the reduced counts.
 
 The [CI workflow](../.github/workflows/ci.yml) also builds the native selector before running the backend suite.
+
+### Organizer browser tests
+
+Use the local Compose PostgreSQL service and the backend virtual environment from setup. Stop any running Next.js dev server for this checkout first. From the repository root:
+
+```sh
+docker compose up -d --wait db
+source backend/.venv/bin/activate
+cd frontend
+npm ci
+npx playwright install --with-deps chromium webkit
+npm run test:e2e
+```
+
+Playwright starts Next.js on 127.0.0.1:3100 and FastAPI on 127.0.0.1:8100. Leave both ports free. The API runner uses the Compose credentials on 127.0.0.1:5432, creates a unique `judging_e2e_<uuid>` database, applies migrations, and seeds a temporary organizer. It ignores the application database URL and drops its own database at shutdown. CI builds Next.js with `API_ORIGIN=http://127.0.0.1:8100` and runs the production server.
+
+Desktop Chromium and iPhone-sized WebKit cover login, logout, event creation, switching and autosave. Run `npm run test:e2e -- sync.spec.ts` for just the two-session Chromium check. Use `npm run test:e2e:headed` to watch the browsers or `npm run test:e2e:ui` to debug individual steps.
+
+Open the latest report with `npm run test:e2e:report`. Failed tests include screenshots and traces. On CI, download the `playwright-report` artifact within seven days, extract it and run `npx playwright show-report <extracted-directory>` from the frontend.
