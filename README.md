@@ -83,7 +83,6 @@ The spreadsheet uses its own assignment and scoring rules. Edits don’t sync ba
 ### Larger projects
 
 - [ ] Add sponsor logins so sponsors can sign in and see all projects submitted to their track.
-- [ ] Schedule automatic database backups and test restoring an event from a backup.
 - [ ] Connect to Discord to automate announcements for deadlines, schedule changes, workshops, and judging rounds.
 
 ### Long-term vision
