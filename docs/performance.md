@@ -80,9 +80,46 @@ The API worker averaged 3.4% of one core between the first and last logged
 requests in the window. Its lifetime peak RSS was already 248 MiB at the
 start. Neither metric establishes spare capacity.
 
-Test an early exit once a judge has enough eligible teams for one batch.
-Repeat the same smoke workload and compare dashboard, status and opening
-assignment timings before increasing concurrency.
+### Dashboard eligibility early exit
+
+Run `20261230-084250-cb9586c7` repeated the same two-minute workload after
+the status check began stopping at five eligible teams. All 148 requests
+succeeded. These are end-to-end HTTP measurements from one run per version.
+
+| Request | Mean before | Mean after | p95 before | p95 after |
+| --- | ---: | ---: | ---: | ---: |
+| Dashboard | 848 ms | 328 ms | 1,200 ms | 580 ms |
+| Judge status | 385 ms | 173 ms | 990 ms | 340 ms |
+| Acquire batch | 1,692 ms | 1,103 ms | 2,252 ms | 1,381 ms |
+| Save visit | 237 ms | 212 ms | 1,285 ms | 520 ms |
+| Submit ranking | 366 ms | 182 ms | 397 ms | 220 ms |
+
+Mean dashboard latency fell 61% across the two runs. Each run included
+only four assignments and four submissions.
+
+The full API export covers both runs. Counting requests that started and
+finished inside each validated window excludes a dashboard poll that began
+during setup. The endpoint counts below match the HTTP reports.
+
+| Mean backend time | Before | After |
+| --- | ---: | ---: |
+| Dashboard eligibility | 344.97 ms | 4.20 ms |
+| Dashboard request | 714 ms | 186 ms |
+| Judge status | 244 ms | 57 ms |
+| Acquire batch | 1,505 ms | 910 ms |
+| Assignment lock query | 934 ms | 428 ms |
+| Assignment lock held | 553 ms | 325 ms |
+
+Median eligibility time fell from 333.39 to 0.55 ms. Of 23 repeat dashboard
+requests, 21 spent under 1 ms on eligibility. The other two took 2.86 and
+81.68 ms. The earlier run had 21 dashboard requests. Differences in
+background traffic and hosting conditions may also affect request times.
+
+In completion order, the four repeat assignment lock queries took 2, 402,
+604 and 705 ms, including database execution and network time. The API
+held the event lock for 615, 284, 202 and 196 ms respectively. All four
+selector calls took under 0.6 ms. Repeat the opening burst to check how
+consistently availability and history queries extend the lock duration.
 
 ## Python versus C++ under load
 

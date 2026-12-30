@@ -17,7 +17,7 @@ from models.organizer import Organizer
 from models.team import Team
 from models.venue import Building, Event, Room, VenueTable
 from optimizer import Candidate, select_batch
-from perf import timed
+from perf import stage, timed
 from routers.judge_access import judge_session
 from routers.practice import BATCH_SIZE, Progress
 from routers.readiness import readiness_report
@@ -137,9 +137,10 @@ class JudgeAvailability(Availability):
     @timed("availability_ms")
     def __init__(self, session: Session, event: Event, judge: Judge):
         super().__init__(event)
-        states = session.scalars(select(LiveBatch.state).where(
-            LiveBatch.event_id == event.id, LiveBatch.judge_id == judge.id
-        ).order_by(LiveBatch.assigned_at, LiveBatch.id)).all()
+        with stage("batch_states"):
+            states = session.scalars(select(LiveBatch.state).where(
+                LiveBatch.event_id == event.id, LiveBatch.judge_id == judge.id
+            ).order_by(LiveBatch.assigned_at, LiveBatch.id)).all()
         self.last_state = states[-1] if states else None
         self.completed[judge.id] = states.count("submitted")
         if (event.status != "live" or judge.paused or not judge.checked_in or judge.building_id is None
@@ -148,30 +149,33 @@ class JudgeAvailability(Availability):
 
         # Count occupied slots even above a reduced target. A first excused
         # absence has no slot, but still counts as seen (as do abandoned visits).
-        query = (
-            select(Team.id, Team.team_number, Team.table_number, Team.project_name,
-                   func.count(LiveVisit.review_slot).filter(LiveBatch.state == "submitted").label("submitted"),
-                   func.count().filter(LiveBatch.state == "active", LiveVisit.outcome == "evaluated").label("pending"),
-                   func.bool_or(LiveVisit.held).label("held"),
-                   func.bool_or((LiveBatch.judge_id == judge.id) & LiveVisit.outcome.is_not(None)).label("seen"),
-                   func.array_agg(LiveVisit.review_slot).filter(LiveVisit.review_slot.is_not(None)).label("slots"))
-            .select_from(Team).join(Team.location).join(VenueTable.room)
-            .outerjoin(LiveVisit, LiveVisit.team_id == Team.id)
-            .outerjoin(LiveBatch, LiveBatch.id == LiveVisit.batch_id)
-            .where(Team.event_id == event.id, Team.status == "active", Room.building_id == judge.building_id)
-            .group_by(Team.id).order_by(Team.table_number, Team.team_number)
-        )
-        self.teams = {}
-        for team in session.execute(query):
-            self.teams[team.id] = team
-            self.by_building[judge.building_id].append(team)
-            self.submitted[team.id] = team.submitted
-            self.pending[team.id] = team.pending
-            self.slots[team.id] = set(team.slots or ())
-            if team.held:
-                self.held[team.id] = True
-            if team.seen:
-                self.seen[judge.id].add(team.id)
+        with stage("team_summary"):
+            query = (
+                select(Team.id, Team.team_number, Team.table_number, Team.project_name,
+                       func.count(LiveVisit.review_slot).filter(LiveBatch.state == "submitted").label("submitted"),
+                       func.count().filter(LiveBatch.state == "active", LiveVisit.outcome == "evaluated").label("pending"),
+                       func.bool_or(LiveVisit.held).label("held"),
+                       func.bool_or((LiveBatch.judge_id == judge.id) & LiveVisit.outcome.is_not(None)).label("seen"),
+                       func.array_agg(LiveVisit.review_slot).filter(LiveVisit.review_slot.is_not(None)).label("slots"))
+                .select_from(Team).join(Team.location).join(VenueTable.room)
+                .outerjoin(LiveVisit, LiveVisit.team_id == Team.id)
+                .outerjoin(LiveBatch, LiveBatch.id == LiveVisit.batch_id)
+                .where(Team.event_id == event.id, Team.status == "active", Room.building_id == judge.building_id)
+                .group_by(Team.id).order_by(Team.table_number, Team.team_number)
+            )
+            rows = session.execute(query).all()
+        with stage("availability_build"):
+            self.teams = {}
+            for team in rows:
+                self.teams[team.id] = team
+                self.by_building[judge.building_id].append(team)
+                self.submitted[team.id] = team.submitted
+                self.pending[team.id] = team.pending
+                self.slots[team.id] = set(team.slots or ())
+                if team.held:
+                    self.held[team.id] = True
+                if team.seen:
+                    self.seen[judge.id].add(team.id)
 
     def idle_view(self, judge: Judge, status: str):
         return {
@@ -301,12 +305,13 @@ def load_batch_payload(session: Session, event: Event, judge: Judge, batch: Live
 @timed("active_view_ms")
 def active_view(session: Session, event: Event, judge: Judge, batch: LiveBatch):
     """An active batch takes precedence over pause, workload and availability checks."""
-    return {
-        "event_name": event.name, "judge_name": judge.name,
-        "status": "judging" if event.status == "live" else event.status,
-        "paused": judge.paused, "attempt": load_batch_payload(session, event, judge, batch),
-        "last_batch_state": "active",
-    }
+    with stage("payload"):
+        return {
+            "event_name": event.name, "judge_name": judge.name,
+            "status": "judging" if event.status == "live" else event.status,
+            "paused": judge.paused, "attempt": load_batch_payload(session, event, judge, batch),
+            "last_batch_state": "active",
+        }
 
 
 def active_batch(session: Session, judge: Judge):
@@ -571,21 +576,24 @@ def judge_view(event_id: UUID, request: Request, response: Response, session: Se
 
 @timed("prepare_ms")
 def prepare_candidates(session, data, eligible):
-    candidates = [
-        Candidate(team.team_number, team.table_number, data.submitted[team.id], data.pending[team.id])
-        for team in eligible
-    ]
-    # Only teams currently eligible in this building can overlap a new batch.
-    numbers = {team.id: team.team_number for team in eligible}
-    pairs = session.execute(
-        select(LiveVisit.batch_id, LiveVisit.team_id).join(LiveBatch)
-        .where(LiveBatch.event_id == data.event.id, LiveBatch.state != "abandoned",
-               LiveVisit.team_id.in_(numbers))
-    )
-    previous = defaultdict(list)
-    for batch_id, team_id in pairs:
-        previous[batch_id].append(numbers[team_id])
-    history = [group for group in previous.values() if len(group) >= 2]
+    with stage("candidate_build"):
+        candidates = [
+            Candidate(team.team_number, team.table_number, data.submitted[team.id], data.pending[team.id])
+            for team in eligible
+        ]
+        # Only teams currently eligible in this building can overlap a new batch.
+        numbers = {team.id: team.team_number for team in eligible}
+    with stage("history_query"):
+        pairs = session.execute(
+            select(LiveVisit.batch_id, LiveVisit.team_id).join(LiveBatch)
+            .where(LiveBatch.event_id == data.event.id, LiveBatch.state != "abandoned",
+                   LiveVisit.team_id.in_(numbers))
+        ).all()
+    with stage("history_build"):
+        previous = defaultdict(list)
+        for batch_id, team_id in pairs:
+            previous[batch_id].append(numbers[team_id])
+        history = [group for group in previous.values() if len(group) >= 2]
     return candidates, history
 
 
@@ -594,38 +602,45 @@ measured_select = timed("selector_ms")(select_batch)
 
 def assign_batch(session: Session, event: Event, judge: Judge):
     """Both portals call this under the event lock after authorizing the judge."""
-    active = active_batch(session, judge)
+    with stage("active_batch_lookup"):
+        active = active_batch(session, judge)
     if active is not None:
         return active_view(session, event, judge, active)
     data = JudgeAvailability(session, event, judge)
-    eligible = data.candidates(judge)
-    status = data.judge_status(judge, eligible)
+    with stage("readiness"):
+        eligible = data.candidates(judge)
+        status = data.judge_status(judge, eligible)
     if status != "ready":
         return data.idle_view(judge, status)
 
     candidates, history = prepare_candidates(session, data, eligible)
-    selected = measured_select(candidates, BATCH_SIZE, history)
-    by_number = {team.team_number: team for team in eligible}
-    if (len(selected) != BATCH_SIZE or len(set(selected)) != BATCH_SIZE
-            or not set(selected).issubset(by_number)):
-        raise HTTPException(500, "The batch selector returned an invalid assignment.")
+    with stage("selection"):
+        selected = measured_select(candidates, BATCH_SIZE, history)
+    with stage("reservation_build"):
+        by_number = {team.team_number: team for team in eligible}
+        if (len(selected) != BATCH_SIZE or len(set(selected)) != BATCH_SIZE
+                or not set(selected).issubset(by_number)):
+            raise HTTPException(500, "The batch selector returned an invalid assignment.")
 
-    batch = LiveBatch(event_id=event.id, judge_id=judge.id, assigned_at=datetime.now(timezone.utc))
-    for position, number in enumerate(selected, start=1):
-        team = by_number[number]
-        slot = data.next_slot(team.id)
-        batch.visits.append(LiveVisit(team_id=team.id, position=position, held=True, review_slot=slot))
-    session.add(batch)
-    session.flush()
+        batch = LiveBatch(event_id=event.id, judge_id=judge.id, assigned_at=datetime.now(timezone.utc))
+        for position, number in enumerate(selected, start=1):
+            team = by_number[number]
+            slot = data.next_slot(team.id)
+            batch.visits.append(LiveVisit(team_id=team.id, position=position, held=True, review_slot=slot))
+        session.add(batch)
+    with stage("reservation_flush"):
+        session.flush()
     return active_view(session, event, judge, batch)
 
 
 @router.post("/judge/batch")
 def assign(event_id: UUID, request: Request, session: Session = Depends(get_session)):
-    with session.begin():
-        event = lock_event(session, event_id)
-        judge = authenticated_judge(session, event_id, request)
-        return assign_batch(session, event, judge)
+    with stage("assignment"):
+        with session.begin():
+            event = lock_event(session, event_id)
+            with stage("judge_lookup"):
+                judge = authenticated_judge(session, event_id, request)
+            return assign_batch(session, event, judge)
 
 
 def write_batch(event_id: UUID, batch_id: UUID, data: LiveProgress, session: Session, submit: bool,
@@ -725,10 +740,12 @@ def organizer_judge_portal(event_id: UUID, judge_id: UUID, response: Response,
 @organizer_router.post("/judges/{judge_id}/batch")
 def organizer_assign_batch(event_id: UUID, judge_id: UUID,
                            session: Session = Depends(get_session)):
-    with session.begin():
-        event = lock_event(session, event_id)
-        judge = event_record(session, Judge, event_id, judge_id)
-        return assign_batch(session, event, judge)
+    with stage("assignment"):
+        with session.begin():
+            event = lock_event(session, event_id)
+            with stage("judge_lookup"):
+                judge = event_record(session, Judge, event_id, judge_id)
+            return assign_batch(session, event, judge)
 
 
 @organizer_router.patch("/judges/{judge_id}/batches/{batch_id}")

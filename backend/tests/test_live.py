@@ -326,6 +326,17 @@ def test_limit_wins_when_last_submission_also_finishes_building(rehearsal):
     assert all(c.get(live + "/judge").json()["status"] == "workload_limit" for c in clients)
 
 
+def test_organizer_assignment_reused_by_judge(rehearsal):
+    r = rehearsal
+    alice = r.judge(r.alice)
+    assert r.issue(r.brad).is_success
+    base = r.base + "/live"
+    assert r.owner.post(base + "/start").is_success
+    assigned = r.owner.post(base + f"/judges/{r.alice}/batch").json()
+    assert len(assigned["attempt"]["projects"]) == 5
+    assert alice.post(base + "/judge/batch").json() == assigned
+
+
 def test_active_poll_matches_assignment_without_event_history(rehearsal, monkeypatch):
     from routers import live
 

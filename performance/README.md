@@ -70,6 +70,44 @@ of one core. Use the same PID and deployment. On Linux, `peak_rss_kib`
 is the worker's peak memory since startup. These counters cover the API
 process only.
 
+### Diagnose opening assignments
+
+Use one deployed API revision with the native selector and timing logs
+enabled. Record its commit and check remaining bandwidth. Keep other
+staging traffic quiet. The session check and event setup warm the services
+before each measured window. Run from the repository root.
+
+```sh
+for run in 1 2 3; do
+  python3 performance/run.py smoke --target render || break
+done
+```
+
+Check for three successful validations and cleanups. Save the API's
+`judging_perf` lines for all three runs in one text file. Timestamp prefixes
+are accepted. Replace the example paths below with the export and the three
+result directories printed by the runner.
+
+```sh
+backend/.venv/bin/python performance/assignment_report.py /tmp/render.log \
+  performance/results/RUN1 performance/results/RUN2 performance/results/RUN3
+```
+
+The report requires four distinct successful assignments per validated
+window. It groups the first completed assignment in each run separately
+from the other nine. Compare the stage medians and ranges across groups.
+An asterisk flags a stage median at least 25% of median lock duration.
+Check whether a large stage recurs across runs before changing the code.
+
+Each stage has elapsed time (`_ms`), worker thread CPU (`_cpu_ms`) and
+SQL cursor execution time (`_sql_ms`). They overlap. Query stages include
+fetching rows. The build stages process those rows in Python. The handler
+timer (`assignment_ms`) includes lock acquisition and commit. The report
+excludes overlapping parent stages such as `availability_ms` and
+`prepare_ms` from the breakdown. Commit time includes connection return.
+Low thread CPU during a long stage can reflect database waits, scheduling
+or other delays. These counters alone cannot establish CPU throttling.
+
 ## Local setup
 
 Run from the repository root on macOS or Linux with Docker Compose running,

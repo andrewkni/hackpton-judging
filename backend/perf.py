@@ -3,9 +3,10 @@ import json
 import os
 import sys
 from collections import Counter
+from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from functools import wraps
-from time import perf_counter, process_time, time
+from time import perf_counter, process_time, thread_time, time
 
 from sqlalchemy import event
 from sqlalchemy.pool import QueuePool
@@ -19,6 +20,25 @@ _current = ContextVar("request_metrics", default=None)
 
 def elapsed(start):
     return (perf_counter() - start) * 1000
+
+
+def stage(name):
+    """Measure a synchronous block on one worker thread, including its SQL."""
+    metrics = _current.get() if ENABLED else None
+    return _measure_stage(metrics, name) if metrics is not None else nullcontext()
+
+
+@contextmanager
+def _measure_stage(metrics, name):
+    sql = metrics["sql_ms"]
+    cpu = thread_time()
+    start = perf_counter()
+    try:
+        yield
+    finally:
+        metrics[name + "_ms"] += elapsed(start)
+        metrics[name + "_cpu_ms"] += (thread_time() - cpu) * 1000
+        metrics[name + "_sql_ms"] += metrics["sql_ms"] - sql
 
 
 def timed(key):

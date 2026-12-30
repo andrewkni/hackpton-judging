@@ -1,6 +1,6 @@
 # Judging performance plan
 
-**Next up** — Repeat the [staging smoke test](README.md#render-free-staging) after deploying the eligibility change.
+**Next up** — [Repeat the four-judge smoke test three times](README.md#diagnose-opening-assignments) on one instrumented staging revision.
 
 [Workload guide](README.md) · [Local results](../docs/performance.md) · [Staging checks](../docs/setup.md#verify-staging-performance-settings)
 
@@ -19,7 +19,11 @@
 - [x] Add [API timing logs](README.md#api-timing-logs-on-staging) and process counters to the staging configuration.
 - [x] [Measure dashboard eligibility and opening lock queries](../docs/performance.md#instrumented-staging-run) on Render Free.
 - [x] Stop status checks after finding five eligible teams. Keep the full candidate list for batch assignment.
-- [ ] Compare dashboard, judge status and assignment latency after the eligibility change. Check remaining bandwidth before increasing load.
+- [x] Compare HTTP latency after the eligibility change. Mean dashboard time fell from 848 to 328 ms with zero failures.
+- [x] [Compare backend timings](../docs/performance.md#dashboard-eligibility-early-exit). Mean dashboard eligibility fell from 345 to 4.2 ms. Opening lock queries still reached 705 ms.
+- [x] Add elapsed, SQL and thread CPU timings for assignment stages and a report for 12 opening requests.
+- [ ] Compare first and subsequent assignments. Investigate stages reaching 25% of median lock duration before changing transaction boundaries.
+- [ ] Check remaining bandwidth before increasing load.
 - [ ] Run 105 users for 30 minutes per starting state — fresh (0 prior batches), mid (132) and late (237).
 - [ ] Compare latency, failures, bandwidth and available resource metrics with local results. Recommend an event-day configuration based on measured capacity.
 
