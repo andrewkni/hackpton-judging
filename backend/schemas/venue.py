@@ -11,9 +11,11 @@ class NamedInput(BaseModel):
     name: Name
 
 
-class EventSettings(NamedInput):
+class EventSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: Name | None = None
     target_reviews_per_team: int | None = Field(default=None, strict=True, gt=0, le=2147483647)
-    max_batches_per_judge: int = Field(strict=True, gt=0, le=2147483647)
+    max_batches_per_judge: int | None = Field(default=None, strict=True, gt=0, le=2147483647)
     main_tracks: list[Name] = Field(default_factory=list, max_length=100)
     sponsor_tracks: list[Name] = Field(default_factory=list, max_length=100)
 

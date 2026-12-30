@@ -1,6 +1,7 @@
 "use client";
 
-import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { pollWhileVisible } from "../../../lib/polling";
 import Link from "next/link";
 import HackathonSettings from "./HackathonSettings";
 import ExportSpreadsheet from "./ExportSpreadsheet";
@@ -25,6 +26,15 @@ const steps = [
   { path: "/live", title: "Live judging" },
   { path: "/finalists", title: "Finalist selection" },
 ];
+
+function fetchSetup(prefix: string) {
+  return Promise.all([
+    api<Named[]>(prefix + "/buildings"),
+    api<Room[]>(prefix + "/rooms"),
+    api<Team[]>(prefix + "/teams"),
+    api<TableLocation[]>(prefix + "/tables"),
+  ]);
+}
 
 export default function Setup({ pathname }: {
   pathname: string;
@@ -101,12 +111,7 @@ export default function Setup({ pathname }: {
         return;
       }
       const prefix = "/" + event.id;
-      const [venues, locations, roster, map] = await Promise.all([
-        api<Named[]>(prefix + "/buildings"),
-        api<Room[]>(prefix + "/rooms"),
-        api<Team[]>(prefix + "/teams"),
-        api<TableLocation[]>(prefix + "/tables"),
-      ]);
+      const [venues, locations, roster, map] = await fetchSetup(prefix);
       if (version !== loadVersion.current) return;
       if (refreshEvents || !events.length) setEvents(list);
       setSelected(event.id);
@@ -127,6 +132,41 @@ export default function Setup({ pathname }: {
   }
 
   useEffect(() => { void load(); }, []);
+
+  const [syncError, setSyncError] = useState(false);
+  const revision = useRef(0);
+  const saveSettings = useCallback((updated: JudgingEvent) => {
+    revision.current++;
+    setEvents(previous => previous.map(event => event.id === updated.id ? updated : event));
+  }, []);
+
+  useEffect(() => {
+    if (!selected || loading || error) return;
+    let active = true;
+    const stop = pollWhileVisible(async () => {
+      const version = loadVersion.current;
+      const start = revision.current;
+      try {
+        const [list, [venues, locations, roster, map]] = await Promise.all([
+          api<JudgingEvent[]>(""), fetchSetup(base),
+        ]);
+        if (!active || version !== loadVersion.current || start !== revision.current) return;
+        if (!list.some(event => event.id === selected)) {
+          setSyncError(true);
+          return;
+        }
+        setEvents(list);
+        setBuildings(venues);
+        setRooms(locations);
+        setTeams(roster);
+        setTables(map);
+        setSyncError(false);
+      } catch {
+        if (active) setSyncError(true);
+      }
+    }, 5000, { immediate: false });
+    return () => { active = false; stop(); };
+  }, [selected, base, loading, error]);
 
   useEffect(() => {
     setNotice("");
@@ -230,11 +270,12 @@ export default function Setup({ pathname }: {
             </Link>
           </Fragment>)}
         </nav>
-        {!loading && !!events.length && <div className="mx-3 mt-3 border-t border-slate-100 pt-3 text-xs text-slate-500">{tables.length} tables mapped <span aria-hidden="true">·</span> {teams.length} teams</div>}
+        {!loading && !!events.length && <div className="mx-3 mt-3 border-t border-slate-100 pt-3 text-xs text-slate-500">{tables.length} {tables.length === 1 ? "table" : "tables"} mapped <span aria-hidden="true">·</span> {teams.length} {teams.length === 1 ? "team" : "teams"}</div>}
         {loading && <div aria-hidden="true" className="mx-3 mt-3 grid gap-2 border-t border-slate-100 pt-3"><div className="h-3 w-28 animate-pulse rounded bg-slate-100"/><div className="h-3 w-20 animate-pulse rounded bg-slate-100"/></div>}
       </aside>
       <div key={step.path} aria-busy={loading}
         className={`setup-content min-w-0 transition-opacity duration-150 ${loading && current ? "pointer-events-none opacity-60" : "opacity-100"}`}>
+      {syncError && <p role="alert">Couldn’t refresh event data. Retrying…</p>}
       {loading && !current ? <div aria-label="Loading event setup" aria-busy="true" className="grid gap-4">
           <div className="h-24 animate-pulse rounded-xl border border-slate-200 bg-white"/>
           <div className="h-40 animate-pulse rounded-xl border border-slate-200 bg-white"/>
@@ -249,9 +290,12 @@ export default function Setup({ pathname }: {
         </section> : <>
           {current.status === "closed" && step.path !== "/live" && <p className="mb-4">Judging is closed. Setup is read-only.</p>}
           {step.path === "/live" ? <LiveDashboard key={selected} base={base} eventStatus={current.status}
-            eventName={current.name} onStatusChange={status => setEvents(previous => previous.map(event =>
-              event.id === selected ? { ...event, status } : event
-            ))}/> :
+            eventName={current.name} onStatusChange={status => {
+              revision.current++;
+              setEvents(previous => previous.map(event =>
+                event.id === selected ? { ...event, status } : event
+              ));
+            }}/> :
           step.path === "/finalists" ? <FinalistSelection key={selected} base={base}/> :
           step.path === "/practice" ? <PracticeRound key={selected} base={base} buildings={buildings}/> :
           step.path === "/judges" ? <Judges key={selected} base={base} eventId={current.join_code}
@@ -260,7 +304,7 @@ export default function Setup({ pathname }: {
           step.path === "" ? <HackathonSettings key={selected} event={current}
             importedMainTracks={Array.from(new Set(teams.map(team => team.main_track?.trim()).filter((track): track is string => !!track))).sort()}
             importedSponsorTracks={Array.from(new Set(teams.flatMap(team => team.sponsors.map(track => track.trim())).filter(Boolean))).sort()}
-            onSaved={updated => setEvents(previous => previous.map(event => event.id === updated.id ? updated : event))}/> :
+            onSaved={saveSettings}/> :
           step.path === "/venues" ? <>
             <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
               <div><h2>Table map</h2>
@@ -298,6 +342,7 @@ export default function Setup({ pathname }: {
                   onDeleted={()=>{setNotice("Deleted room "+room.name); void load(selected);}}
                   numbers={tablesByRoom.get(room.id) ?? []}
                   refresh={numbers => {
+                    revision.current++;
                     setTables(previous => [
                       ...previous.filter(t => t.room_id !== room.id),
                       ...numbers.map(table_number => ({ room_id: room.id, table_number })),

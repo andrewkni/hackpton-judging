@@ -1,4 +1,4 @@
-export function pollWhileVisible(task: () => void | Promise<void>, delay: number): () => void {
+export function pollWhileVisible(task: () => void | Promise<void>, delay: number, { immediate = true } = {}): () => void {
   let stopped = false;
   let running = false;
   let timer: number | undefined;
@@ -27,7 +27,8 @@ export function pollWhileVisible(task: () => void | Promise<void>, delay: number
   };
 
   document.addEventListener("visibilitychange", onVisibilityChange);
-  void run();
+  if (immediate) void run();
+  else if (document.visibilityState === "visible") timer = window.setTimeout(run, delay);
   return () => {
     stopped = true;
     clearTimer();

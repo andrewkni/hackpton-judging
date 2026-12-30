@@ -25,7 +25,7 @@ export default function PracticeRound({ base, buildings }: { base: string; build
     if (busy) return;
     let active = true;
     function refresh() {
-      api<Round>(path).then(value => {
+      return api<Round>(path).then(value => {
         if (active) { setRound(value); setError(""); }
       }).catch(err => { if (active) setError(err.message); });
     }

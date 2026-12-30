@@ -20,7 +20,7 @@ type Props = {
 export default function Roster({base, teams, tables, availableTables, rooms, editable, live, buildingName, onRegister, onSaved}: Props) {
   const [assigning, setAssigning] = useState(false);
   const [preview, setPreview] = useState<Record<string, number>>();
-  const [draft, setDraft] = useState<Record<string,string>>({});
+  const [draft, setDraft] = useState<Record<string, { text: string; previous: number | null }>>({});
   const [search, setSearch] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -34,10 +34,13 @@ export default function Roster({base, teams, tables, availableTables, rooms, edi
   const counts = new Map<number, number>();
   const edits: Record<string, {previous: number | null; number: number | null}> = {};
   const rows = teams.map(team => {
-    const text = preview ? String(preview[team.id]) : draft[team.id] ?? String(team.table_number ?? "");
+    const text = preview ? String(preview[team.id] ?? "") : draft[team.id]?.text ?? String(team.table_number ?? "");
     const number = text === "" ? null : /^\d+$/.test(text) ? Number(text) : NaN;
     if (number !== null) counts.set(number, (counts.get(number) ?? 0) + 1);
-    if (!preview && number !== team.table_number) edits[team.id] = {previous: team.table_number, number};
+    const pending = draft[team.id];
+    if (!preview && pending && (number !== team.table_number || pending.previous !== team.table_number)) {
+      edits[team.id] = { previous: pending.previous, number };
+    }
     const room = number === null ? undefined : locations.get(number);
     return {team, text, number, room, building: room && buildingName(room.building_id)};
   }).map(row => {
@@ -60,7 +63,10 @@ export default function Roster({base, teams, tables, availableTables, rooms, edi
     setError("");
     try {
       const endpoint = base + "/teams/table-assignments";
-      if (action === "save") await api(endpoint, edits);
+      if (action === "save") {
+        await api(endpoint, edits);
+        setDraft({});
+      }
       if (action === "clear") {
         await api(endpoint, undefined, "DELETE");
         setPreview(undefined);
@@ -69,7 +75,7 @@ export default function Roster({base, teams, tables, availableTables, rooms, edi
       }
       if (action === "assign") {
         const overrides = Object.fromEntries(Object.entries(draft)
-          .filter(([, value]) => value !== "").map(([id, value]) => [id, Number(value)]));
+          .filter(([, value]) => value.text !== "").map(([id, value]) => [id, Number(value.text)]));
         const result = await api<Record<string, number>>(base + "/teams/assign-tables", { overrides, confirm: preview });
         if (!preview) {
           setPreview(result);
@@ -136,7 +142,7 @@ export default function Roster({base, teams, tables, availableTables, rooms, edi
       {(assigning || !!changes) && <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-orange-50 px-5 py-3">
         {invalid ? <div role="alert" className="text-red-800">Check {invalid} rows for missing, duplicate or unmapped tables.
           {search && <button onClick={()=>setSearch("")}>Show all</button>}</div> :
-          <strong>{assigning ? Object.values(draft).filter(Boolean).length + " overrides" : changes + " unsaved changes"}</strong>}
+          <strong>{assigning ? Object.values(draft).filter(value => value.text).length + " overrides" : changes + " unsaved changes"}</strong>}
         <div className="flex flex-wrap gap-2">
           <button disabled={busy} onClick={()=>{setDraft({});setError("");setAssigning(false);setPreview(undefined);}}>{assigning ? "Cancel" : "Discard"}</button>
           {preview && <button disabled={busy} onClick={()=>{setPreview(undefined);setSearch("");setError("");}}>Edit overrides</button>}
@@ -151,7 +157,14 @@ export default function Roster({base, teams, tables, availableTables, rooms, edi
           <td><span className="roster-label">Table</span>{(editable || live) && !preview ? <input className="table-cell-input" inputMode="numeric" placeholder={assigning ? "Auto" : "—"}
             aria-label={(assigning ? "Override for " : "Table for ")+t.project_name} aria-invalid={!!issue} disabled={busy}
             value={text} onFocus={e=>e.target.select()}
-            onChange={e=>{setDraft({...draft,[t.id]:e.target.value.trim()});setError("");}}
+            onChange={e => {
+              const text = e.target.value.trim();
+              const next = { ...draft };
+              if (text === String(t.table_number ?? "")) delete next[t.id];
+              else next[t.id] = { text, previous: draft[t.id] ? draft[t.id].previous : t.table_number };
+              setDraft(next);
+              setError("");
+            }}
             onKeyDown={e=>{
               if (e.key === "Enter") {
                 e.preventDefault();
@@ -159,7 +172,7 @@ export default function Roster({base, teams, tables, availableTables, rooms, edi
                 (e.shiftKey ? row?.previousElementSibling : row?.nextElementSibling)?.querySelector("input")?.focus();
               }
             }}/> : text || "Unassigned"}
-            {preview && draft[t.id] && <small className="ml-2 text-orange-800">Override</small>}
+            {preview && draft[t.id]?.text && <small className="ml-2 text-orange-800">Override</small>}
             {issue && <p className="text-red-800">{issue}</p>}
           </td>
           <td className="table-project font-semibold">{t.devpost_url ?

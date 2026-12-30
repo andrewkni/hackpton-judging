@@ -26,7 +26,7 @@ export function expand(value: string) {
 export default function RoomTables({ room, numbers, base, editable, refresh, onDeleted }: {
   onDeleted: () => void; room: Room; numbers: number[]; base: string; editable: boolean; refresh: (numbers: number[]) => void;
 }) {
-  const [editing, setEditing] = useState(!numbers.length);
+  const [editing, setEditing] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -72,9 +72,9 @@ export default function RoomTables({ room, numbers, base, editable, refresh, onD
           </svg>
         </button>}
       </div>
-      {editable && editing ? <form className="flex flex-1 flex-wrap gap-2" onSubmit={save}>
+      {editable && (editing || !numbers.length) ? <form className="flex flex-1 flex-wrap gap-2" onSubmit={save}>
         <input className="min-w-40 flex-1" name="ranges" aria-label={"Tables for "+room.name}
-          defaultValue={ranges(numbers)} placeholder="1-20, 25, 30-35" maxLength={500}/>
+          onChange={() => setEditing(true)} defaultValue={ranges(numbers)} placeholder="1-20, 25, 30-35" maxLength={500}/>
         <button className="primary" disabled={busy}>Save tables</button>
         {!!numbers.length && <button type="button" onClick={()=>{setEditing(false);setError("");}}>Cancel</button>}
       </form> : <>

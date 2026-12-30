@@ -105,10 +105,14 @@ def update_settings(event_id: UUID, data: EventSettings, session: Session = Depe
         event = require_event(session, event_id, editing=True, allow_live=True)
         if data.target_reviews_per_team is not None:
             event.target_reviews_per_team = data.target_reviews_per_team
-        event.name = data.name
-        event.max_batches_per_judge = data.max_batches_per_judge
-        event.main_tracks = list(dict.fromkeys(track.strip() for track in data.main_tracks))
-        event.sponsor_tracks = list(dict.fromkeys(track.strip() for track in data.sponsor_tracks))
+        if data.name is not None:
+            event.name = data.name
+        if data.max_batches_per_judge is not None:
+            event.max_batches_per_judge = data.max_batches_per_judge
+        if "main_tracks" in data.model_fields_set:
+            event.main_tracks = list(dict.fromkeys(track.strip() for track in data.main_tracks))
+        if "sponsor_tracks" in data.model_fields_set:
+            event.sponsor_tracks = list(dict.fromkeys(track.strip() for track in data.sponsor_tracks))
     return event
 
 

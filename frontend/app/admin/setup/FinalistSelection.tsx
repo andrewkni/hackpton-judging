@@ -69,8 +69,8 @@ export default function FinalistSelection({ base }: { base: string }) {
             className={track === category ? "primary" : ""}>{category || "No track assigned"}</button>)}
         </div>
         <p className="text-sm">{complete} of {rows.length} teams met the review target. Teams without reviews appear last.</p>
-        <div className="min-w-0 overflow-x-auto">
-          <table className="w-full table-fixed" aria-label={`${track || "No track assigned"} finalist standings`}>
+        <div className="team-roster min-w-0">
+          <table className="roster-table w-full" aria-label={`${track || "No track assigned"} finalist standings`}>
             <colgroup><col style={{ width: "50%" }}/><col style={{ width: "14%" }}/><col style={{ width: "16%" }}/><col style={{ width: "20%" }}/></colgroup>
             <thead><tr>
               <th scope="col" className="whitespace-normal!">Project</th>
@@ -80,15 +80,15 @@ export default function FinalistSelection({ base }: { base: string }) {
             </tr></thead>
             <tbody>
               {rows.map(team => <tr key={team.id} className={team.submitted >= target ? "" : "bg-amber-50"}>
-                <td style={{ whiteSpace: "normal", overflowWrap: "anywhere" }}>
+                <td className="table-project">
                   <strong>{team.name}</strong>
                   {team.submitted < target && <span className="ml-2 inline-block rounded-full bg-amber-200 px-2 py-0.5 text-xs font-semibold text-amber-950">
                     Incomplete
                   </span>}
                 </td>
-                <td>{team.table ?? "Unassigned"}</td>
-                <td>{team.submitted} / {target}</td>
-                <td><strong>{team.average === null ? "—" : team.average.toFixed(2)}</strong></td>
+                <td><span className="roster-label">Table</span>{team.table ?? "Unassigned"}</td>
+                <td><span className="roster-label">Reviews</span>{team.submitted} / {target}</td>
+                <td><span className="roster-label">Avg. points</span><strong>{team.average === null ? "—" : team.average.toFixed(2)}</strong></td>
               </tr>)}
             </tbody>
           </table>

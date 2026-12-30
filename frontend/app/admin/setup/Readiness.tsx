@@ -1,3 +1,4 @@
+import { pollWhileVisible } from "../../../lib/polling";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { api, type Named } from "../../../lib/api";
@@ -58,11 +59,11 @@ export default function Readiness({ base, onStart, starting }: {
 
   useEffect(() => {
     let active = true;
-    api<Report>(base + "/readiness")
-      .then(data => { if (active) setReport(data); })
+    const stop = pollWhileVisible(() => api<Report>(base + "/readiness")
+      .then(data => { if (active) { setReport(data); setError(""); } })
       .catch(err => { if (active) setError(err.message); })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
+      .finally(() => { if (active) setLoading(false); }), 5000);
+    return () => { active = false; stop(); };
   }, [base, request]);
 
   function refresh() {

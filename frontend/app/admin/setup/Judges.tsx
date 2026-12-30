@@ -1,3 +1,4 @@
+import { pollWhileVisible } from "../../../lib/polling";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api, type Named } from "../../../lib/api";
 import TrashButton from "./TrashButton";
@@ -39,6 +40,7 @@ export default function Judges({ base, eventId, buildings, hasMappedTables, edit
     : editable ? "md:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,.85fr)_5rem_2rem]"
       : "md:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,.85fr)_5rem]");
   const [judges, setJudges] = useState<Judge[]>([]);
+  const [loadError, setLoadError] = useState("");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -54,13 +56,14 @@ export default function Judges({ base, eventId, buildings, hasMappedTables, edit
   const saveQueue = useRef(Promise.resolve());
 
   useEffect(() => {
+    if (busy || pending) return;
     let active = true;
-    api<Judge[]>(base + "/judges")
-      .then(result => { if (active) setJudges(result); })
-      .catch(err => { if (active) setError(err.message); })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, [base]);
+    const stop = pollWhileVisible(() => api<Judge[]>(base + "/judges")
+      .then(result => { if (active) { setJudges(result); setLoadError(""); } })
+      .catch(err => { if (active) setLoadError(err.message); })
+      .finally(() => { if (active) setLoading(false); }), 5000);
+    return () => { active = false; stop(); };
+  }, [base, busy, pending]);
 
   async function importCsv(file: File) {
     setNotice("");
@@ -407,6 +410,7 @@ export default function Judges({ base, eventId, buildings, hasMappedTables, edit
         </div>
       </div>
     </dialog>}
+    {loadError && <p role="alert">{loadError}</p>}
     {error && <p role="alert" className="px-4 pb-2 text-red-800">{error}</p>}
     {notice && <p role="status" className="px-4 pb-2 text-green-800">{notice}</p>}
     {!loading && !judges.length && !adding && <p className="border-t border-slate-200 p-4">No judges added yet.</p>}
