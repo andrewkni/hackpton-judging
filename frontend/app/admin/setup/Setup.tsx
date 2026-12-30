@@ -302,7 +302,7 @@ export default function Setup({ pathname }: { pathname: string }) {
                   {index === 3 && (
                     <div
                       key="submission-boundary"
-                      className="my-1 flex items-center gap-2 px-3"
+                      className="my-1 flex items-center gap-2 px-3 sm:col-span-2 lg:col-span-1"
                       aria-label="Project submission boundary"
                     >
                       <span className="h-px flex-1 bg-slate-200" />
