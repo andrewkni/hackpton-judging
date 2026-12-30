@@ -65,17 +65,16 @@ successful request. Measure how long the judge waits for work independently.
 ## Recommended order after 4C
 
 1. **Measure the current version locally.** Complete the Phase 3 comparison.
-   The first [fresh and mid-event runs](../docs/performance.md#fresh-start-at-expected-load)
-   met all latency targets. At opening, 24 judges waited for a first batch
-   because only 66 full batches fit at once. Review opening logistics
-   separately from API latency. Finish the late mixed workload, repeats
-   and opening bursts.
+   The [first three mixed runs](../docs/performance.md#expected-load-across-three-starting-states)
+   met all endpoint latency targets with zero failures in 119,939 requests.
+   Repeat each starting state, include the frontend path and repeat opening
+   bursts. Review opening waits and polling after the final batch separately.
 2. **Render staging checks complete.** Compare expected load and opening
    bursts with local results using the verified native selector and Brotli.
 3. **Local dashboard comparison complete.** [One versus 15 organizers](../docs/performance.md#dashboard-polling-comparison)
    raised steady API CPU from 12.24% to 28.61% of one core. Dashboard p95
    reached 130 ms and judge status p95 reached 73 ms. Defer 4D and 4E
-   pending mixed expected load and staging results. If dashboard CPU
+   pending staging results. If dashboard CPU
    becomes a constraint, try sharing overlapping builds (4E) first.
 4. **Choose a change only if needed.** If expected load meets the targets
    with headroom and transfer costs are acceptable, proceed to Phase 5 and

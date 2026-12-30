@@ -7,6 +7,47 @@ and result files. These checks exercise one local FastAPI worker with the native
 selector and PostgreSQL 17. Locust runs on the same machine. The frontend target includes the Next.js proxy. Browser rendering and hosted
 network latency are outside these measurements.
 
+## Expected load across three starting states
+
+All three 30-minute runs passed validation with **119,939 requests and zero
+HTTP failures**. Each used 331 projects, 90 judges, 15 organizers performing
+mixed tasks, seed 42 and one local API worker. These are independent runs
+from different starting states, with one observation per configuration.
+
+| Metric | Fresh | Mid | Late | Target |
+| --- | ---: | ---: | ---: | ---: |
+| Starting submissions | 0 | 132 | 237 | — |
+| New submissions | 90 | 89 | 27 | — |
+| Requests | 40,472 | 40,286 | 39,181 | — |
+| Judge status p95 (ms) | 43 | 49 | 69 | <250 |
+| Acquire batch p95 (ms) | 52 | 60 | 68 | <1,000 |
+| Autosave notes p95 (ms) | 32 | 36 | 52 | <300 |
+| Save visit p95 (ms) | 32 | 38 | 56 | <300 |
+| Submit ranking p95 (ms) | 41 | 52 | 78 | <500 |
+| Dashboard p95 (ms) | 78 | 100 | 130 | <500 |
+| Mean API CPU (% of one core) | 19.03 | 21.78 | 28.04 | — |
+| Mean DB CPU (% of one core) | 8.64 | 8.75 | 9.33 | — |
+| Mean API memory (MiB) | 108.50 | 110.16 | 107.19 | — |
+
+Resource means exclude the first minute. This comparison uses the mixed
+late workload, separate from the dashboard polling experiment below.
+Defer 4D and 4E while checking whether these margins hold on staging.
+
+### Late event and polling after the last submission
+
+Run `20261230-000022-623f723d` used revision `52b2478a9b3d` with uncommitted
+changes. Reproduce with `python3 performance/run.py expected --state late --seed 42`.
+All 27 remaining full batches were submitted. The 264 batches covered
+1,320 of 1,324 review slots. All 90 judges ended in `insufficient_teams`,
+which the workload counts as waiting. Four remaining slots cannot form a
+five-project batch. No completed wait durations were recorded.
+
+The last submission finished 22m 15s into the validated window. Over the
+remaining 7m 46s, server timings recorded 8,323 judge status requests and
+1,285 dashboard requests. If staging shows CPU pressure, measure the effect
+of slowing status polls while judges have insufficient teams. Check how
+quickly judges see newly available work and event closure before adopting it.
+
 ## Fresh start at expected load
 
 **The longest waits were for the first batch.** Run `20261229-232448-54d0e1cc`
