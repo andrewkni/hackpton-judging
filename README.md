@@ -20,7 +20,7 @@ Run hackathon judging from check-in to finalist selection. Judges use their phon
 - **Devpost import and table assignments.** Import the project roster, generate seating assignments and preview them before saving.
 - **Practice round.** Judges can rehearse a full batch on their phones without affecting live scores.
 - **Finalist selection by track.** The app calculates average scores and shows review counts alongside them so organizers can spot gaps before choosing finalists.
-- **Spreadsheet backup.** Organizers can export a snapshot and continue judging in Google Sheets if the app goes offline.
+- **Spreadsheet backup.** The export includes all the formulas needed to assign judges and calculate scores the old way. Import it into Google Sheets to start judging manually right away.
 
 ## For judges
 
@@ -82,6 +82,7 @@ The spreadsheet uses its own assignment and scoring rules. Edits don’t sync ba
 
 ### Larger projects
 
+- [ ] Add sponsor logins so sponsors can sign in and see all projects submitted to their track.
 - [ ] Schedule automatic database backups and test restoring an event from a backup.
 - [ ] Connect to Discord to automate announcements for deadlines, schedule changes, workshops, and judging rounds.
 
