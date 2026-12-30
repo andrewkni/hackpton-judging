@@ -98,9 +98,9 @@ export default function Events() {
               {event.status === "live" ? "LIVE" : event.status === "closed" ? "Concluded" : "In Progress"}
             </span></p>
           </div>
-          <div className="flex min-w-0 flex-col items-end gap-1">
+          <div className="flex min-w-0 flex-col items-start gap-1 max-sm:basis-full sm:items-end">
             <p className="text-sm text-slate-600">Event ID <strong className="font-mono">{event.join_code}</strong></p>
-            <div className="flex flex-wrap justify-end gap-2">
+            <div className="flex flex-wrap gap-2 sm:justify-end">
               {!archived && <button disabled={busy} onClick={() => openEvent(event.id)}>Open</button>}
               <span title={event.status === "live" ? "End judging first" : undefined} className={event.status === "live" ? "inline-flex cursor-help" : undefined}>
                 <button disabled={busy || event.status === "live"} onClick={() => void toggleArchive(event)}>{archived ? "Restore" : "Archive"}</button>
