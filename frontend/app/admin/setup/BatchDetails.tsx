@@ -105,7 +105,9 @@ export default function BatchDetails({ path, onClose, onSaved }: {
   return <dialog ref={dialog} aria-labelledby="log-title" className="w-[min(740px,96vw)]! max-h-[90dvh] overflow-y-auto overscroll-contain p-4! sm:p-6!"
     onCancel={event => {
       event.preventDefault();
-      if (!saving) draft ? cancel() : onClose();
+      if (saving) return;
+      if (draft) cancel();
+      else onClose();
     }}>
     <h2 id="log-title">{batch ? `${batch.judge_name} · Batch #${batch.batch_number}` : "Batch details"}</h2>
     {!batch && !error && <p role="status">Loading batch…</p>}

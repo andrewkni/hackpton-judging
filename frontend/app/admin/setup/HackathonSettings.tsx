@@ -3,6 +3,10 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { api, type JudgingEvent } from "../../../lib/api";
 
+function parseTracks(text: string) {
+  return Array.from(new Set(text.split(/[\n,]/).map(track => track.trim()).filter(Boolean)));
+}
+
 type Draft = Partial<Record<"name" | "limit" | "reviews" | "mainTracks" | "sponsorTracks", string>>;
 
 export default function HackathonSettings({ event, importedMainTracks, importedSponsorTracks, onSaved }: {
@@ -23,8 +27,8 @@ export default function HackathonSettings({ event, importedMainTracks, importedS
   const reviews = draft.reviews ?? String(event.target_reviews_per_team);
   const mainTracksText = draft.mainTracks ?? Array.from(new Set([...event.main_tracks, ...importedMainTracks])).join("\n");
   const sponsorTracksText = draft.sponsorTracks ?? Array.from(new Set([...event.sponsor_tracks, ...importedSponsorTracks])).join("\n");
-  const mainTracks = Array.from(new Set(mainTracksText.split(/[\n,]/).map(track => track.trim()).filter(Boolean)));
-  const sponsorTracks = Array.from(new Set(sponsorTracksText.split(/[\n,]/).map(track => track.trim()).filter(Boolean)));
+  const mainTracks = parseTracks(mainTracksText);
+  const sponsorTracks = parseTracks(sponsorTracksText);
   const [counts, setCounts] = useState<{ active_teams: number; staffed_judges: number }>();
   useEffect(() => {
     let active = true;
@@ -54,8 +58,8 @@ export default function HackathonSettings({ event, importedMainTracks, importedS
           name: draft.name?.trim(),
           max_batches_per_judge: draft.limit === undefined ? undefined : batches,
           target_reviews_per_team: draft.reviews === undefined ? undefined : target,
-          main_tracks: draft.mainTracks === undefined ? undefined : mainTracks,
-          sponsor_tracks: draft.sponsorTracks === undefined ? undefined : sponsorTracks,
+          main_tracks: draft.mainTracks === undefined ? undefined : parseTracks(draft.mainTracks),
+          sponsor_tracks: draft.sponsorTracks === undefined ? undefined : parseTracks(draft.sponsorTracks),
         }, "PATCH");
         onSaved(updated);
         // Keep edits made while the request was in flight.
@@ -73,7 +77,7 @@ export default function HackathonSettings({ event, importedMainTracks, importedS
       }
     }, 650);
     return () => window.clearTimeout(timer);
-  }, [event.id, closed, saving, error, draft, dirty, valid, name, batches, target, mainTracksText, sponsorTracksText, onSaved]);
+  }, [event.id, closed, saving, error, draft, dirty, valid, name, batches, target, onSaved]);
 
   return <section>
     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-4">

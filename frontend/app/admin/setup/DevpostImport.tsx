@@ -112,7 +112,7 @@ export default function DevpostImport({ base, teamCount, onSaved }: Props) {
             </div>
             <p className="text-sm text-slate-600">Imported projects start without table assignments.</p>
             {mapping.status == null && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">No status column is mapped, so all rows will be included.</p>}
-            {preview.projects.slice(page*pageSize,(page+1)*pageSize).map((p,j) => {
+            {preview.projects.slice(page*pageSize,(page+1)*pageSize).map(p => {
               return <article key={p.url} className="rounded-xl border border-slate-200 p-4">
                 <div className="flex flex-wrap items-start justify-between gap-3"><div className="min-w-0">
                   <a className="font-semibold text-slate-950 underline decoration-slate-300 underline-offset-2" href={p.url} target="_blank" rel="noreferrer">{p.title}</a>

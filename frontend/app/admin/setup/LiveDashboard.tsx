@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "../../../lib/api";
 import { judgeStatus } from "../../judge/live-status";
@@ -61,6 +61,7 @@ export default function LiveDashboard({ base, eventName, eventStatus, onStatusCh
   const [readinessRevision, setReadinessRevision] = useState(0);
   const [viewingJudge, setViewingJudge] = useState<Judge>();
   const [batchId, setBatchId] = useState<string>();
+  const reportPolledStatus = useEffectEvent(onStatusChange);
 
   useEffect(() => {
     if (pending) return;
@@ -83,7 +84,7 @@ export default function LiveDashboard({ base, eventName, eventStatus, onStatusCh
         if (result.event_status !== eventStatus) {
           confirmation.current?.close();
           if (result.event_status === "closed") setViewingJudge(undefined);
-          onStatusChange(result.event_status);
+          reportPolledStatus(result.event_status);
         }
         setLoadError("");
       } catch (error) {
@@ -94,7 +95,6 @@ export default function LiveDashboard({ base, eventName, eventStatus, onStatusCh
     }
     const stopPolling = pollWhileVisible(load, 5000);
     return () => { active = false; stopPolling(); };
-    // The callback updates the surrounding event selector. It does not affect polling.
   }, [path, pending, refresh, eventStatus, tab]);
 
   const ticking = dashboard?.event_status === "live" && dashboard.judges.some(judge => judge.batch);
