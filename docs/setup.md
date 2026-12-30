@@ -183,6 +183,8 @@ Playwright starts Next.js on 127.0.0.1:3100 and FastAPI on 127.0.0.1:8100. Leave
 
 Desktop Chromium and iPhone-sized WebKit cover login, logout, event creation, switching and autosave. Run `npm run test:e2e -- setup.spec.ts` for venue mapping, judge check-in, personal codes, Devpost imports and table assignments. Each test server generates its own temporary judge code encryption key.
 
-Run `npm run test:e2e -- sync.spec.ts` for just the two-session Chromium check. Use `npm run test:e2e:headed` to watch the browsers or `npm run test:e2e:ui` to debug individual steps.
+Run `npm run test:e2e -- sync.spec.ts` for the two-session Chromium checks. These cover settings, venue maps, judge drafts during check-in, conflicting team assignments and practice status on the readiness panel. Each browser signs in independently and allows up to 15 seconds for an update to appear.
+
+Use `npm run test:e2e:headed` to watch the browsers or `npm run test:e2e:ui` to debug individual steps.
 
 Open the latest report with `npm run test:e2e:report`. Failed tests include screenshots and traces. On CI, download the `playwright-report` artifact within seven days, extract it and run `npx playwright show-report <extracted-directory>` from the frontend.

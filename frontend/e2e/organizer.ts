@@ -23,3 +23,43 @@ export async function createEvent(page: Page) {
 export function saved(page: Page) {
   return expect(page.getByRole("status").filter({ hasText: /^Saved$/ })).toBeVisible();
 }
+
+export async function addLocation(page: Page, kind: "building" | "room", name: string) {
+  await page.getByRole("button", { name: "+ Add " + kind }).click();
+  const dialog = page.getByRole("dialog", { name: "Add " + kind });
+  await dialog.getByRole("textbox").fill(name);
+  await dialog.getByRole("button", { name: "Add " + kind }).click();
+  await expect(dialog).toBeHidden();
+}
+
+export async function mapVenue(page: Page) {
+  await page
+    .getByRole("navigation", { name: "Event setup steps" })
+    .getByRole("link", { name: "Venues & tables" })
+    .click();
+  await addLocation(page, "building", "Campus");
+  await addLocation(page, "room", "Hall");
+  await page.getByLabel("Tables for Hall").fill("1-3, 5");
+  await page.getByRole("button", { name: "Save tables" }).click();
+  await expect(page.getByText("Tables 1-3, 5", { exact: true })).toBeVisible();
+}
+
+export async function addJudge(page: Page) {
+  await page.getByRole("button", { name: "+ Add judge" }).click();
+  const roster = page.getByRole("region", { name: "Judge roster" });
+  await roster.getByLabel("Name", { exact: true }).fill("Alex Judge");
+  await roster.getByLabel("Email").fill("alex@example.com");
+  await roster.getByLabel("Building").selectOption({ label: "Campus" });
+  await roster.getByRole("button", { name: "Add judge", exact: true }).click();
+  await expect(page.getByText("0 of 1 checked in")).toBeVisible();
+  return roster;
+}
+
+export async function registerTeam(page: Page, name: string, table: string) {
+  await page.getByRole("button", { name: "+ Register team" }).click();
+  const registration = page.getByRole("dialog", { name: "Register team" });
+  await registration.getByLabel("Project name").fill(name);
+  await registration.getByLabel("Table number").selectOption(table);
+  await registration.getByRole("button", { name: "Register team" }).click();
+  await expect(page.getByLabel("Table for " + name)).toHaveValue(table);
+}
