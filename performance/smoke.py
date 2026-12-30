@@ -1,6 +1,13 @@
+from itertools import count
+
+from gevent import sleep
+from gevent.event import Event
 from locust import task
 
 from users import EventUser, codes, data, live
+
+login_order = count()
+ready = Event()
 
 
 class JudgeUser(EventUser):
@@ -10,6 +17,14 @@ class JudgeUser(EventUser):
         self.request("POST", "/api/judge-access/redeem", "Judge login",
                      {"event_id": data["join"], "code": next(codes)})
         self.path = live + "/judge"
+        if data.get("opening"):
+            position = next(login_order)
+            if position + 1 == self.fixed_count:
+                ready.set()
+            if not ready.wait(timeout=35):
+                raise RuntimeError("Timed out waiting for all four judge logins")
+            if data["opening"] == "staggered":
+                sleep(5 * position)
         self.batch = self.request("POST", self.path + "/batch", "Acquire batch", {})["attempt"]
         if not self.batch or len(self.batch["projects"]) != 5:
             raise RuntimeError("Expected a five-project batch")

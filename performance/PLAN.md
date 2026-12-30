@@ -1,6 +1,6 @@
 # Judging performance plan
 
-**Next up** — [Repeat the four-judge smoke test three times](README.md#diagnose-opening-assignments) on one instrumented staging revision.
+**Next up** — Repeat simultaneous starts on the intended event-day compute and database. Compare lock duration and database-side timings before changing the locking strategy.
 
 [Workload guide](README.md) · [Local results](../docs/performance.md) · [Staging checks](../docs/setup.md#verify-staging-performance-settings)
 
@@ -22,7 +22,8 @@
 - [x] Compare HTTP latency after the eligibility change. Mean dashboard time fell from 848 to 328 ms with zero failures.
 - [x] [Compare backend timings](../docs/performance.md#dashboard-eligibility-early-exit). Mean dashboard eligibility fell from 345 to 4.2 ms. Opening lock queries still reached 705 ms.
 - [x] Add elapsed, SQL and thread CPU timings for assignment stages and a report for 12 opening requests.
-- [ ] Compare first and subsequent assignments. Investigate stages reaching 25% of median lock duration before changing transaction boundaries.
+- [x] [Compare 12 opening assignments](../docs/performance.md#opening-assignment-timings) across three runs. Team summary and reservation writes reached 62% and 27% of median lock duration.
+- [x] [Compare simultaneous and staggered starts](../docs/performance.md#simultaneous-and-staggered-starts). Median lock query time fell from 443 to 1.85 ms with five-second spacing.
 - [ ] Check remaining bandwidth before increasing load.
 - [ ] Run 105 users for 30 minutes per starting state — fresh (0 prior batches), mid (132) and late (237).
 - [ ] Compare latency, failures, bandwidth and available resource metrics with local results. Recommend an event-day configuration based on measured capacity.

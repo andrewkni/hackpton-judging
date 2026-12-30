@@ -207,7 +207,7 @@ def baseline(tmp, seed):
         publish(completed, destination)
 
 
-def run_staging(name, state, seed):
+def run_staging(name, state, seed, opening=None):
     from staging import ORIGIN, rehearsal, staging_session, verify_rankings
 
     scenario = SCENARIOS[name]
@@ -218,6 +218,8 @@ def run_staging(name, state, seed):
                   judges=scenario.judges, organizers=scenario.organizers, seconds=scenario.seconds,
                   profile=profile, initial_batches=STATES[state])
     with staging_session() as client, rehearsal(client, "Benchmark " + run_id, STATES[state]) as data:
+        if opening:
+            config["opening"] = data["opening"] = opening
         results.mkdir(parents=True)
         (results / "config.json").write_text(json.dumps(config, indent=2))
         with tempfile.TemporaryDirectory() as directory:
@@ -256,7 +258,11 @@ def main():
     parser.add_argument("--state", choices=STATES, default="fresh")
     parser.add_argument("--target", choices=["backend", "frontend", "render"], default="backend")
     parser.add_argument("--selector", choices=["native", "python"], default="native")
+    parser.add_argument("--opening", choices=["together", "staggered"],
+                        help="After four Render smoke logins, request batches together or five seconds apart")
     args = parser.parse_args()
+    if args.opening and (args.target != "render" or args.scenario != "smoke"):
+        parser.error("--opening requires smoke --target render")
     if args.target == "render" and (
         args.scenario not in ("smoke", "expected") or args.selector != "native"
         or args.profile or args.duration is not None
@@ -279,7 +285,7 @@ def main():
         subprocess.run([PYTHON, "-m", "venv", ROOT / ".venv"], check=True)
     subprocess.run([LOCUST, "-m", "pip", "install", "-q", "-r", ROOT / "requirements.txt"], check=True)
     if args.target == "render":
-        run_staging(args.scenario, args.state, args.seed)
+        run_staging(args.scenario, args.state, args.seed, args.opening)
         return
     with tempfile.TemporaryDirectory(dir=ROOT / "results") as directory:
         tmp = Path(directory)

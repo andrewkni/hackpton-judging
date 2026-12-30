@@ -8,6 +8,7 @@ The native selector is the default. Locust runs on the same machine. The fronten
 network latency are outside the local measurements.
 
 - [Render staging smoke test](#render-staging-smoke-test)
+- [Opening assignment timings](#opening-assignment-timings)
 - [Expected load across three starting states](#expected-load-across-three-starting-states)
 - [Dashboard polling comparison](#dashboard-polling-comparison)
 - [Python versus C++ under load](#python-versus-c-under-load)
@@ -118,8 +119,67 @@ background traffic and hosting conditions may also affect request times.
 In completion order, the four repeat assignment lock queries took 2, 402,
 604 and 705 ms, including database execution and network time. The API
 held the event lock for 615, 284, 202 and 196 ms respectively. All four
-selector calls took under 0.6 ms. Repeat the opening burst to check how
-consistently availability and history queries extend the lock duration.
+selector calls took under 0.6 ms.
+
+### Opening assignment timings
+
+Three [four-judge smoke runs](../performance/README.md#diagnose-opening-assignments)
+on December 30, 2026 completed 444 HTTP requests with zero failures.
+Each validated four rankings, 20 reviews and 24 points. All three events
+were removed. The [detailed report](benchmarks/assignment-timings.md)
+lists all 12 assignments and their run IDs.
+
+| Median elapsed time | First per run (3) | Subsequent (9) | All (12) |
+| --- | ---: | ---: | ---: |
+| API request | 513 ms | 956 ms | 791 ms |
+| Event lock query | 1.6 ms | 595 ms | 461 ms |
+| Event lock held | 506 ms | 294 ms | 301 ms |
+| Team summary | 212 ms | 184 ms | 188 ms |
+| Writing reservations | 86 ms | 78 ms | 82 ms |
+| Batch history query | 5.5 ms | 4.7 ms | 5.1 ms |
+| Selection | 0.27 ms | 0.26 ms | 0.27 ms |
+
+The team summary was the slowest measured step inside the lock in every
+assignment. Its median was 62% of median lock duration. Writing reservations
+also passed the 25% investigation threshold at 27%. Median lock duration
+by run was 219, 303 and 403 ms. The fourth lock query took 801, 706 and
+1,195 ms respectively. These timings include database and network time.
+
+The same team summary code took a median 4.46 ms on 216 later judge status
+requests. API thread CPU was similar (2.18 ms during assignment and 2.14 ms
+during status checks), while SQL cursor time was 185.76 and 2.60 ms.
+The comparison spans different event states and concurrent activity.
+It identifies when the delay occurs without isolating PostgreSQL execution,
+network latency or worker scheduling.
+
+### Simultaneous and staggered starts
+
+Both Render smoke runs waited for four logins. In `20261230-164701-72f565cb`
+(`--opening together`) the API received all four requests within 126 ms.
+In `20261230-165031-041003ed` (`--opening staggered`) the gaps were
+5.02, 5.02 and 5.01 seconds. All 291 benchmark requests succeeded.
+
+| Assignment metric | Together | Staggered |
+| --- | ---: | ---: |
+| Mean HTTP round trip | 909 ms | 362 ms |
+| Slowest HTTP round trip | 1,335 ms | 477 ms |
+| Median API duration | 740 ms | 155 ms |
+| Median event lock query | 443 ms | 1.85 ms |
+| Median event lock held | 300 ms | 148 ms |
+| Median team summary | 183 ms | 66 ms |
+| Median reservation write | 85 ms | 27 ms |
+| Median assignment thread CPU | 21 ms | 18 ms |
+
+In arrival order the lock queries took 22, 302, 585 and 786 ms together.
+All four took under 2.1 ms when staggered. This is consistent with queuing
+at the event lock. The first staggered summary still took 261 ms. API
+timers cannot isolate database execution from network and scheduling delays.
+Extra roster reads in the simultaneous run began after all four assignments.
+
+The last API response finished 1.22 s after the first assignment request
+arrived together, versus 15.17 s when staggered, including deliberate delays.
+Use spacing as a diagnostic. Benchmark simultaneous starts on the intended
+event-day compute and database before changing locking or the judge UI.
 
 ## Python versus C++ under load
 
