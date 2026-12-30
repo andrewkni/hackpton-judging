@@ -189,4 +189,6 @@ Use `npm run test:e2e:headed` to watch the browsers or `npm run test:e2e:ui` to 
 
 Run `npm run test:e2e -- judge.spec.ts` for the judge workflows on both browsers. Separate organizer and judge sessions exercise check-in, practice completion, the automatic switch to live judging, saved visits and notes, ranking, submission and the organizer batch log.
 
+Run `npm run test:e2e -- scoring.spec.ts` on both browsers to check finalist standings. The test submits two ballots through the organizer API and checks review counts, absences, averages and ties across two tracks. It then corrects a ballot through the dashboard after judging closes and verifies the history and updated standings after a reload.
+
 Open the latest report with `npm run test:e2e:report`. Failed tests include screenshots and traces. On CI, download the `playwright-report` artifact within seven days, extract it and run `npx playwright show-report <extracted-directory>` from the frontend.
