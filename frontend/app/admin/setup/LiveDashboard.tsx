@@ -224,7 +224,7 @@ export default function LiveDashboard({ base, eventName, eventStatus, onStatusCh
           {tab !== "summary" && <input className="min-w-0 grow" type="search" placeholder={tab === "log" ? "Search judges, projects, tables or notes" : `Search ${tabs[tab].toLowerCase()}`}
             aria-label={`Search ${tabs[tab].toLowerCase()}`} value={query} onChange={event => setQuery(event.target.value)}/>}
           {tab === "judges" && <button type="button" aria-pressed={oldestFirst} onClick={() => setOldestFirst(value => !value)}>
-            Longest on batch
+            Sort by longest on batch
           </button>}
         </div>
         {tab === "judges" && <table className="block w-full lg:table lg:table-fixed" aria-label="Judge activity">

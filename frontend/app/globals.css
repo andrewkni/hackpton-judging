@@ -31,11 +31,33 @@ button.trash:hover, button.trash:focus-visible { background: #fef2f2; color: #b9
 button.auto-assign:disabled { background: #e5e7eb; color: #596273; border-color: #d5dae0; opacity: 1; pointer-events: none; }
 input.table-cell-input { width: 6rem; min-height: 36px; padding: 6px 10px; font-variant-numeric: tabular-nums; }
 input.table-cell-input[aria-invalid="true"] { border-color: #c62c32; color: #991b1b; }
+.team-roster { container-type: inline-size; }
 .roster-table { table-layout: fixed; }
-.roster-table th, .roster-table td { padding: 12px 14px; white-space: normal; }
-.roster-table th:first-child, .roster-table td:first-child { padding-left: 32px; }
-.roster-table .table-project { overflow-wrap: anywhere; }
+.roster-table th, .roster-table td { padding: 12px 14px; white-space: normal; overflow-wrap: anywhere; }
+.roster-table :where(th, td):first-child { padding-left: 32px; }
+.roster-label { display: none; }
 .roster-table button.trash { width: 36px; padding: 6px; }
+
+@container (width < 44rem) {
+  .roster-table, .roster-table tbody { display: block; }
+  .roster-table colgroup, .roster-table thead { display: none; }
+  .roster-table tr {
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+    padding: 16px 20px;
+    border-top: 1px solid #e5e8ed;
+  }
+  .team-roster .roster-table td { padding: 0; border: 0; }
+  .roster-table .table-project { grid-area: 1 / 1 / 2 / -1; font-size: 16px; }
+  .roster-table .table-project:has(~ .roster-actions) { padding-right: 44px; }
+  .roster-table details { font-size: 14px; }
+  .roster-label { display: block; margin-bottom: 4px; color: #59667a; font-size: 13px; font-weight: 600; }
+  .roster-table .roster-actions { position: absolute; top: 10px; right: 12px; }
+  .roster-table button.trash { width: 44px; min-height: 44px; }
+  .roster-table input.table-cell-input { font-size: 16px; }
+}
 
 html:has(.setup-workspace) { scrollbar-gutter: stable; }
 

@@ -103,7 +103,7 @@ export default function Roster({base, teams, tables, availableTables, rooms, edi
   }
 
   return <>
-    <section>
+    <section className="team-roster">
       <div className="flex flex-wrap items-center justify-between gap-3 p-5">
         <div><h2>{preview ? "Review table assignments" : assigning ? "Table number overrides" : "Teams"} ({teams.length})</h2>
           {live && !assigning && <p className="text-sm text-slate-600">Live judging · Only teams outside active batches can move.</p>}
@@ -112,7 +112,7 @@ export default function Roster({base, teams, tables, availableTables, rooms, edi
             "Edit table numbers directly. Clear a cell to unassign its team."}</p>}
           {!assigning && <p className="text-sm text-slate-600">{availableTables} tables available · <Link className="underline" href="/admin/setup/venues" scroll={false}>Edit table map</Link></p>}
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex w-full flex-wrap gap-2 sm:w-auto">
           {editable && !!teams.length && <button type="button" className="border-red-200! text-red-700 hover:bg-red-50"
             disabled={busy || changes > 0 || assigning || !!preview} onClick={async () => {
               if (!window.confirm(`Delete all ${teams.length} teams? This cannot be undone.`)) return;
@@ -127,7 +127,7 @@ export default function Roster({base, teams, tables, availableTables, rooms, edi
                 setBusy(false);
               }
             }}>Delete all teams</button>}
-          {!!teams.length && <input type="search" aria-label="Search teams" placeholder="Search roster" value={search} onChange={e=>setSearch(e.target.value)}/>}
+          {!!teams.length && <input className="w-full sm:w-auto" type="search" aria-label="Search teams" placeholder="Search roster" value={search} onChange={e=>setSearch(e.target.value)}/>}
           {(editable || live) && !assigning && <span title={noTablesLeft ? "No tables left, please add more tables" : undefined}>
             <button disabled={busy || !!changes || noTablesLeft} onClick={onRegister}>+ Register team</button>
           </span>}
@@ -137,7 +137,7 @@ export default function Roster({base, teams, tables, availableTables, rooms, edi
         {invalid ? <div role="alert" className="text-red-800">Check {invalid} rows for missing, duplicate or unmapped tables.
           {search && <button onClick={()=>setSearch("")}>Show all</button>}</div> :
           <strong>{assigning ? Object.values(draft).filter(Boolean).length + " overrides" : changes + " unsaved changes"}</strong>}
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <button disabled={busy} onClick={()=>{setDraft({});setError("");setAssigning(false);setPreview(undefined);}}>{assigning ? "Cancel" : "Discard"}</button>
           {preview && <button disabled={busy} onClick={()=>{setPreview(undefined);setSearch("");setError("");}}>Edit overrides</button>}
           <button className="primary" disabled={busy || !!invalid} onClick={()=>submit(assigning ? "assign" : "save")}>{preview ? "Save assignments" : assigning ? "Preview assignments" : "Save changes"}</button>
@@ -145,10 +145,10 @@ export default function Roster({base, teams, tables, availableTables, rooms, edi
       </div>}
       {error && <p role="alert" className="p-4 text-red-800">{error}</p>}
       {visible.length ? <div className="max-h-[65vh] overflow-y-auto overflow-x-hidden"><table className="roster-table w-full">
-        <colgroup><col style={{width:"13%"}}/><col style={{width:editable?"47%":"51%"}}/><col style={{width:"17%"}}/><col style={{width:"13%"}}/>{editable && <col style={{width:"10%"}}/>}</colgroup>
+        <colgroup><col className="w-36"/><col/><col className="w-[17%]"/><col className="w-[13%]"/>{editable && <col className="w-16"/>}</colgroup>
         <thead className="sticky top-0 z-1"><tr>{["Table","Project","Building","Room",...(editable ? ["\u200b"] : [])].map(h=><th key={h}>{h}</th>)}</tr></thead>
         <tbody>{visible.map(({team:t, text, room, building, issue}) => <tr key={t.id} className={issue ? "bg-red-50" : edits[t.id] ? "bg-orange-50" : ""}>
-          <td>{(editable || live) && !preview ? <input className="table-cell-input" inputMode="numeric" placeholder={assigning ? "Auto" : "—"}
+          <td><span className="roster-label">Table</span>{(editable || live) && !preview ? <input className="table-cell-input" inputMode="numeric" placeholder={assigning ? "Auto" : "—"}
             aria-label={(assigning ? "Override for " : "Table for ")+t.project_name} aria-invalid={!!issue} disabled={busy}
             value={text} onFocus={e=>e.target.select()}
             onChange={e=>{setDraft({...draft,[t.id]:e.target.value.trim()});setError("");}}
@@ -165,11 +165,12 @@ export default function Roster({base, teams, tables, availableTables, rooms, edi
           <td className="table-project font-semibold">{t.devpost_url ?
             <a className="underline" href={t.devpost_url} target="_blank" rel="noreferrer">{t.project_name}</a> : t.project_name}
             {t.main_track && <p>{t.main_track}</p>}
-            {!!t.sponsors.length && <details className="font-normal"><summary>{t.sponsors.length} sponsor entries</summary>
+            {!!t.sponsors.length && <details className="font-normal"><summary>{t.sponsors.length} sponsor {t.sponsors.length === 1 ? "entry" : "entries"}</summary>
               {t.sponsors.map(s => <p key={s}>{s}</p>)}</details>}
           </td>
-          <td>{building ?? "—"}</td><td>{room?.name ?? "—"}</td>
-          {editable && <td className="text-right"><TrashButton label={`Delete ${t.project_name}`} title="Delete team"
+          <td><span className="roster-label">Building</span>{building ?? "—"}</td>
+          <td><span className="roster-label">Room</span>{room?.name ?? "—"}</td>
+          {editable && <td className="roster-actions text-right"><TrashButton label={`Delete ${t.project_name}`} title="Delete team"
             disabled={busy || assigning || !!preview || changes > 0} onClick={() => void deleteTeam(t)}/></td>}
         </tr>)}</tbody>
       </table></div> : <p className="px-5 pb-6">{search ? "No matching teams." : "No teams registered yet."}</p>}
