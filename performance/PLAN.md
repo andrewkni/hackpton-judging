@@ -1,6 +1,6 @@
 # Judging performance plan
 
-**Next up** — Collect API and database timings during a [staging smoke test](README.md#render-free-staging) before increasing load.
+**Next up** — Repeat the [staging smoke test](README.md#render-free-staging) after deploying the eligibility change.
 
 [Workload guide](README.md) · [Local results](../docs/performance.md) · [Staging checks](../docs/setup.md#verify-staging-performance-settings)
 
@@ -17,7 +17,9 @@
 - [x] Implement the Render target with synthetic event creation and cleanup through the frontend.
 - [x] [Two staging smoke tests](../docs/performance.md#render-staging-smoke-test) — 286 requests, zero failures, eight verified rankings and successful cleanup.
 - [x] Add [API timing logs](README.md#api-timing-logs-on-staging) and process counters to the staging configuration.
-- [ ] Check remaining bandwidth. Use application timings to investigate dashboard latency and slow writes without paid CPU or memory metrics.
+- [x] [Measure dashboard eligibility and opening lock queries](../docs/performance.md#instrumented-staging-run) on Render Free.
+- [x] Stop status checks after finding five eligible teams. Keep the full candidate list for batch assignment.
+- [ ] Compare dashboard, judge status and assignment latency after the eligibility change. Check remaining bandwidth before increasing load.
 - [ ] Run 105 users for 30 minutes per starting state — fresh (0 prior batches), mid (132) and late (237).
 - [ ] Compare latency, failures, bandwidth and available resource metrics with local results. Recommend an event-day configuration based on measured capacity.
 

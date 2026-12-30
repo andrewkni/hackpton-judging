@@ -88,12 +88,18 @@ class Availability:
         return next(slot for slot in range(1, len(occupied) + 2) if slot not in occupied)
 
     @timed("eligibility_ms")
-    def candidates(self, judge: Judge):
-        return [
-            team for team in self.by_building.get(judge.building_id, ())
-            if team.id not in self.seen[judge.id] and team.id not in self.held
-            and len(self.slots[team.id]) < self.event.target_reviews_per_team
-        ]
+    def candidates(self, judge: Judge, *, limit: int | None = None):
+        eligible = []
+        seen = self.seen[judge.id]
+        target = self.event.target_reviews_per_team
+        for team in self.by_building.get(judge.building_id, ()):
+            team_id = team.id
+            if team_id in seen or team_id in self.held or len(self.slots[team_id]) >= target:
+                continue
+            eligible.append(team)
+            if len(eligible) == limit:
+                break
+        return eligible
 
     def judge_status(self, judge: Judge, candidates=None):
         if self.event.status != "live":
@@ -108,13 +114,15 @@ class Availability:
             return "needs_building"
         if self.completed[judge.id] >= self.event.max_batches_per_judge:
             return "workload_limit"
+        # Status only needs one batch. Assignment supplies the full list for selection.
+        eligible = self.candidates(judge, limit=BATCH_SIZE) if candidates is None else candidates
+        if len(eligible) >= BATCH_SIZE:
+            return "ready"
+
         teams = self.by_building.get(judge.building_id, ())
         remaining = [team for team in teams if self.submitted[team.id] < self.event.target_reviews_per_team]
         if teams and not remaining:
             return "building_complete"
-        eligible = self.candidates(judge) if candidates is None else candidates
-        if len(eligible) >= BATCH_SIZE:
-            return "ready"
         if remaining and all(self.submitted[t.id] + self.pending[t.id] >= self.event.target_reviews_per_team for t in remaining):
             return "awaiting_submissions"
         # Reservations may clear, so distinguish a temporary hold from too few possible visits.

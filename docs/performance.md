@@ -50,8 +50,39 @@ In a separate idle check, ten unauthenticated session requests per path
 after one warm-up each returned the expected 401. Median round trips were
 98 ms direct to the API and 107 ms through the frontend. These requests
 skip database access. They cannot isolate proxy cost during load or
-explain the dashboard latency. Collect API and database timings during a
-smoke run before increasing load.
+explain the dashboard latency.
+
+### Instrumented staging run
+
+Run `20261230-082836-591c8b61` completed 143 HTTP requests with zero
+failures. The validated window contained 161 API records, including 18
+additional roster and setup reads. Means below compare matching endpoint
+groups. Timings overlap.
+
+| Operation | Count | Mean HTTP | Mean API |
+| --- | ---: | ---: | ---: |
+| Dashboard | 21 | 848 ms | 714 ms |
+| Judge status | 89 | 385 ms | 244 ms |
+| Acquire batch | 4 | 1,692 ms | 1,505 ms |
+| Save visit | 20 | 237 ms | 113 ms |
+| Submit ranking | 4 | 366 ms | 248 ms |
+
+Dashboard candidate filtering averaged 345 ms, compared with 41 ms for
+rebuilding event data and 29 ms for SQL. Median API time for judge status
+was 601 ms across 34 requests overlapping a dashboard request and 19 ms
+across 55 others. Longer requests are more likely to overlap, so this
+comparison alone cannot establish causation.
+
+Opening assignment lock queries took 3, 713, 1,316 and 1,705 ms in
+completion order, including database and network time. Selector calls took
+100 ms on the first assignment and under 1 ms on each subsequent one.
+The API worker averaged 3.4% of one core between the first and last logged
+requests in the window. Its lifetime peak RSS was already 248 MiB at the
+start. Neither metric establishes spare capacity.
+
+Test an early exit once a judge has enough eligible teams for one batch.
+Repeat the same smoke workload and compare dashboard, status and opening
+assignment timings before increasing concurrency.
 
 ## Python versus C++ under load
 
