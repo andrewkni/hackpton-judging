@@ -9,6 +9,7 @@ export default defineConfig({
   testDir: "./e2e",
   forbidOnly: !!process.env.CI,
   workers: 1,
+  expect: { toHaveScreenshot: { pathTemplate: "{testDir}/screenshots/{projectName}/{testFilePath}/{arg}{ext}" } },
   timeout: 60_000,
   reporter: [["list"], ["html", { open: "never" }]],
   use: { baseURL, screenshot: "only-on-failure", trace: "retain-on-failure" },

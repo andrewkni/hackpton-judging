@@ -191,4 +191,8 @@ Run `npm run test:e2e -- judge.spec.ts` for the judge workflows on both browsers
 
 Run `npm run test:e2e -- scoring.spec.ts` on both browsers to check finalist standings. The test submits two ballots through the organizer API and checks review counts, absences, averages and ties across two tracks. It then corrects a ballot through the dashboard after judging closes and verifies the history and updated standings after a reload.
 
+Run `npm run test:e2e -- mobile.spec.ts` to check event ID alignment and finalist cards at 320, 393 and 430 CSS pixels in Chromium and WebKit. Chromium also compares the event card, judge header and finalist card at 393 pixels against the images in `e2e/screenshots`. The tests mask generated codes in screenshots and check their placement separately.
+
+For intentional design changes, review the screenshot differences first. Run `npm run test:e2e -- mobile.spec.ts --project=chromium --update-snapshots=all`, inspect the new images and commit them with the change.
+
 Open the latest report with `npm run test:e2e:report`. Failed tests include screenshots and traces. On CI, download the `playwright-report` artifact within seven days, extract it and run `npx playwright show-report <extracted-directory>` from the frontend.
