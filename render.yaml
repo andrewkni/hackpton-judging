@@ -13,6 +13,8 @@ services:
       REQUIRE_NATIVE_SELECTOR=1 python -c "import optimizer"
     startCommand: alembic upgrade head && uvicorn main:app --host 0.0.0.0 --port $PORT
     envVars:
+      - key: PERF_ENABLED
+        value: "1"
       - key: REQUIRE_NATIVE_SELECTOR
         value: "1"
       - key: DATABASE_URL

@@ -26,7 +26,8 @@ def load_run(path):
     window = read("validated.json")
     config = read("config.json")
     requests = read("requests.json")
-    rows = [json.loads(line) for line in (path / "resources.jsonl").read_text().splitlines()]
+    remote = config["target"] == "render"
+    rows = [] if remote else [json.loads(line) for line in (path / "resources.jsonl").read_text().splitlines()]
     resources = {}
     for key in sorted(set().union(*rows) - {"at", "seconds"}):
         samples = [row[key] for row in rows if key in row]
@@ -40,6 +41,10 @@ def load_run(path):
             resources["batch response / " + status] = {"count": count}
         if waits:
             resources["completed waits (s)"] = {"p50": median(waits), "p95": percentile(waits)}
+    if remote:
+        if "Aggregated" not in requests:
+            raise ValueError(f"Incomplete run: {path}")
+        return config, {"HTTP": requests, "Resources": resources, "Server": {}}
     timings = defaultdict(list)
     with (path / "timings.jsonl").open() as lines:
         for line in lines:
@@ -60,7 +65,7 @@ def publish(paths, destination):
     for path in paths:
         config, tables = load_run(path)
         grouped[json.dumps(config, sort_keys=True)].append((path, tables))
-    lines = ["# Local judging measurements", "",
+    lines = ["# Judging measurements", "",
              "Each row shows one run or the median [min–max] of repeated runs. "
              "Latency is in milliseconds unless labeled otherwise. Missing values have no samples.", "",
              "CPU uses 100% per core. Memory is in MiB. HTTP bytes count response bodies. "
@@ -69,8 +74,12 @@ def publish(paths, destination):
     for group, runs in grouped.items():
         cfg = json.loads(group)
         lines += ["## {scenario} · {target} · {state} · {profile} · {seconds}s".format(**cfg), "",
-                  f"Runs {', '.join(path.name for path, _ in runs)}", "",
-                  f"Commit {cfg['commit'][:12]}{' (dirty)' if cfg['dirty'] else ''} · seed {cfg['seed']} · "
+                  f"Runs {', '.join(path.name for path, _ in runs)}", ""]
+        if cfg["target"] == "render":
+            lines += [f"{cfg['origin']} · seed {cfg['seed']} · shared organizer session",
+                      "Check billed bandwidth in Render. CPU and memory charts may require paid compute.", ""]
+        else:
+            lines += [f"Commit {cfg['commit'][:12]}{' (dirty)' if cfg['dirty'] else ''} · seed {cfg['seed']} · "
                   f"{cfg['workers']} worker · {cfg['selector']} · {cfg['cores']} logical CPUs · "
                   f"{cfg['ram_mib']} MiB RAM", ""]
         for table, fields in [
@@ -78,6 +87,8 @@ def publish(paths, destination):
             ("Resources", ["mean", "peak", "count", "p50", "p95"]),
             ("Server", ["count", "p50", "p95", "sum"]),
         ]:
+            if not any(tables[table] for _, tables in runs):
+                continue
             lines += ["| " + " | ".join([table, *fields]) + " |", "| --- |" + " ---: |" * len(fields)]
             keys = sorted(set().union(*(tables[table] for _, tables in runs)))
             if table == "Server":

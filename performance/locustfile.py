@@ -171,8 +171,7 @@ class OrganizerUser(EventUser):
         self.tick = 0
         # Bound concurrent memory-intensive password checks on the local machine.
         with password_checks:
-            self.request("POST", "/api/organizer-accounts/login", "Organizer login",
-                         data["organizers"][self.index])
+            self.organizer_login(self.index)
 
     def wait_time(self):
         return 4 if self.role == "portal" and self.tick % 16 >= 8 else 5

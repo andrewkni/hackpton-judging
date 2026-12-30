@@ -1,16 +1,57 @@
-# Local performance checks
+# Judging performance checks
 
 [Performance plan and targets](../performance/PLAN.md) · [Benchmark history](benchmarks/README.md)
 
 See the [workload guide](../performance/README.md) for commands, timing profiles,
-and result files. These checks use one local FastAPI worker and PostgreSQL 17.
+and result files. Local checks use one FastAPI worker and PostgreSQL 17.
 The native selector is the default. Locust runs on the same machine. The frontend target includes the Next.js proxy. Browser rendering and hosted
-network latency are outside these measurements.
+network latency are outside the local measurements.
 
+- [Render staging smoke test](#render-staging-smoke-test)
 - [Expected load across three starting states](#expected-load-across-three-starting-states)
 - [Dashboard polling comparison](#dashboard-polling-comparison)
 - [Python versus C++ under load](#python-versus-c-under-load)
 - [Batch selection in isolation](#python-versus-c-batch-selection)
+
+## Render staging smoke test
+
+Run `20261230-073349-032bde7d` reached the staging frontend on December 30,
+2026 from 07:34:08 to 07:36:08 UTC. Four judges and one organizer completed
+144 requests with zero failures. The runner verified four saved rankings,
+20 reviews and 24 points, then removed the synthetic event and signed out.
+
+| Request | Count | Median | p95 | Expected-load p95 target |
+| --- | ---: | ---: | ---: | ---: |
+| Dashboard | 20 | 730 ms | 1,200 ms | <500 ms |
+| Judge status | 91 | 140 ms | 800 ms | <250 ms |
+| Acquire batch | 4 | 370 ms | 550 ms | <1,000 ms |
+| Save visit | 20 | 140 ms | 230 ms | <300 ms |
+| Submit ranking | 4 | 210 ms | 270 ms | <500 ms |
+
+One judge login and the organizer session check each took about 7.5 seconds.
+Repeat run `20261230-074005-39531cd6` used the same configuration and
+validated all four rankings and cleanup with zero failures in 142 requests.
+The longest login took 414 ms, but other operations slowed down.
+
+| Repeat request | Count | Median | p95 |
+| --- | ---: | ---: | ---: |
+| Dashboard | 21 | 690 ms | 1,400 ms |
+| Judge status | 88 | 190 ms | 1,000 ms |
+| Acquire batch | 4 | 1,800 ms | 2,000 ms |
+| Save visit | 20 | 400 ms | 1,200 ms |
+| Submit ranking | 4 | 1,300 ms | 1,400 ms |
+
+All 41 dashboard responses across the two runs took at least 551 ms.
+Every assignment and submission in the repeat took over one second.
+With four observations each, p95 is effectively the slowest request.
+The targets apply to realistic 105-user runs.
+
+In a separate idle check, ten unauthenticated session requests per path
+after one warm-up each returned the expected 401. Median round trips were
+98 ms direct to the API and 107 ms through the frontend. These requests
+skip database access. They cannot isolate proxy cost during load or
+explain the dashboard latency. Collect API and database timings during a
+smoke run before increasing load.
 
 ## Python versus C++ under load
 

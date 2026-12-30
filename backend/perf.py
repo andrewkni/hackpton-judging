@@ -1,13 +1,17 @@
 """Opt-in per-request measurements. Never record arguments, URLs, SQL or bodies."""
 import json
 import os
+import sys
 from collections import Counter
 from contextvars import ContextVar
 from functools import wraps
-from time import perf_counter, time
+from time import perf_counter, process_time, time
 
 from sqlalchemy import event
 from sqlalchemy.pool import QueuePool
+
+if sys.platform == "linux":
+    import resource
 
 ENABLED = os.getenv("PERF_ENABLED") == "1"
 _current = ContextVar("request_metrics", default=None)
@@ -43,30 +47,57 @@ class MeasuredPool(QueuePool):
         return super().connect()
 
 
+def log_request(record):
+    # Use counter differences across a window. Requests can overlap.
+    record.update(kind="judging_perf", pid=os.getpid(), cpu_seconds=round(process_time(), 6))
+    if sys.platform == "linux":
+        record["peak_rss_kib"] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    for key in record:
+        if key.endswith("_ms"):
+            record[key] = round(record[key], 3)
+    print(json.dumps(record, separators=(",", ":")), flush=True)
+
+
 class RequestMetrics:
     def __init__(self, app, path):
         self.app = app
         self.path = path
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] != "http":
+        if scope["type"] != "http" or scope["path"] in ("/", "/health"):
             return await self.app(scope, receive, send)
         metrics = Counter()
         token = _current.set(metrics)
         start = perf_counter()
+        status = 500
+
+        async def track_response(message):
+            nonlocal status
+            if message["type"] == "http.response.start":
+                status = message["status"]
+                metrics["response_start_ms"] = elapsed(start)
+            await send(message)
+
         try:
-            await self.app(scope, receive, send)
+            await self.app(scope, receive, track_response)
         finally:
             _current.reset(token)
             route = scope.get("route")
             if route is not None:
-                record = dict(at=time(), endpoint=route.name, request_ms=elapsed(start), **metrics)
-                with open(self.path, "a", encoding="utf-8") as output:
-                    output.write(json.dumps(record) + "\n")
+                record = dict(at=time(), endpoint=route.name, status=status,
+                              request_ms=elapsed(start), **metrics)
+                if self.path:
+                    with open(self.path, "a", encoding="utf-8") as output:
+                        output.write(json.dumps(record) + "\n")
+                else:
+                    log_request(record)
 
 
 def install(app, engine, sessions):
-    app.add_middleware(RequestMetrics, path=os.environ["PERF_TIMINGS"])
+    path = os.getenv("PERF_TIMINGS")
+    app.add_middleware(RequestMetrics, path=path)
+    if not path:
+        print("Performance logging enabled: judging_perf (stdout)", flush=True)
 
     @event.listens_for(engine, "before_cursor_execute")
     def start_sql(conn, cursor, statement, parameters, context, many):

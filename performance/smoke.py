@@ -44,7 +44,7 @@ class OrganizerUser(EventUser):
     fixed_count = 1
 
     def on_start(self):
-        self.request("POST", "/api/organizer-accounts/login", "Organizer login", data["organizers"][1])
+        self.organizer_login(1)
 
     @task
     def dashboard(self):

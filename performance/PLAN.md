@@ -1,6 +1,6 @@
 # Judging performance plan
 
-**Next up** — Build the Render staging runner and run a two-minute smoke test on the free tier.
+**Next up** — Collect API and database timings during a [staging smoke test](README.md#render-free-staging) before increasing load.
 
 [Workload guide](README.md) · [Local results](../docs/performance.md) · [Staging checks](../docs/setup.md#verify-staging-performance-settings)
 
@@ -14,10 +14,12 @@
 
 ## Phase 6 — Render Free staging · Next
 
-- [ ] Run Locust locally against the staging frontend. Create a synthetic event and clean up only benchmark data.
-- [ ] Check remaining bandwidth and database availability. Run a two-minute smoke test and verify saved rankings.
+- [x] Implement the Render target with synthetic event creation and cleanup through the frontend.
+- [x] [Two staging smoke tests](../docs/performance.md#render-staging-smoke-test) — 286 requests, zero failures, eight verified rankings and successful cleanup.
+- [x] Add [API timing logs](README.md#api-timing-logs-on-staging) and process counters to the staging configuration.
+- [ ] Check remaining bandwidth. Use application timings to investigate dashboard latency and slow writes without paid CPU or memory metrics.
 - [ ] Run 105 users for 30 minutes per starting state — fresh (0 prior batches), mid (132) and late (237).
-- [ ] Compare latency, failures, CPU, memory and bandwidth with local results. Recommend the smallest event-day configuration that meets targets with headroom.
+- [ ] Compare latency, failures, bandwidth and available resource metrics with local results. Recommend an event-day configuration based on measured capacity.
 
 Revisit dashboard eligibility, shared snapshots, polling or database tuning only if staging measurements show a bottleneck.
 

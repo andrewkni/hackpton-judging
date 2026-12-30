@@ -18,6 +18,18 @@ from servers import API, PROXY, ROOT, BACKEND, FRONTEND, LOCUST, PYTHON, build_f
 from report import publish
 
 
+def workload(name, profile, seconds, seed, manifest, results, origin):
+    script = "smoke.py" if name == "smoke" else "locustfile.py"
+    report = results / "workflow.json"
+    load_env = dict(os.environ, PERF_MANIFEST=str(manifest), PERF_PROFILE=profile,
+                    PERF_SCENARIO=name, PERF_SEED=str(seed), PERF_REPORT=str(report))
+    command = [LOCUST, "-m", "locust", "-f", script, "--headless",
+               "--host", origin, "-u", str(SCENARIOS[name].users), "-r", "10",
+               "-t", f"{seconds}s", "--stop-timeout", "35", "--only-summary",
+               "--csv", str(results / name)]
+    return command, load_env
+
+
 def run(tmp, name, profile, seconds, seed, state="fresh", frontend=None, suite=None, selector="native"):
     import psycopg
     from cryptography.fernet import Fernet
@@ -73,14 +85,8 @@ def run(tmp, name, profile, seconds, seed, state="fresh", frontend=None, suite=N
                 stage_sessions(client, users, scenario.judges)
                 manifest.write_text(json.dumps(users))
             print(f"Running {name} ({profile}, {selector}). Results in {results}", flush=True)
-            script = "smoke.py" if name == "smoke" else "locustfile.py"
             report = results / "workflow.json"
-            load_env = dict(os.environ, PERF_MANIFEST=str(manifest), PERF_PROFILE=profile,
-                            PERF_SCENARIO=name, PERF_SEED=str(seed), PERF_REPORT=str(report))
-            command = [LOCUST, "-m", "locust", "-f", script, "--headless",
-                       "--host", env["APP_ORIGIN"], "-u", str(scenario.users), "-r", "10",
-                       "-t", f"{seconds}s", "--stop-timeout", "35", "--only-summary",
-                       "--csv", str(results / name)]
+            command, load_env = workload(name, profile, seconds, seed, manifest, results, env["APP_ORIGIN"])
             with psycopg.connect(url, autocommit=True) as db:
                 db.execute("SELECT pg_stat_statements_reset()")
                 start = time.time()
@@ -122,7 +128,7 @@ def stage_sessions(client, users, count):
     users["sessions"] = sessions
 
 
-def validate_event(name, report, dashboard, initial=0):
+def validate_event(name, report, dashboard, initial=0, organizer_action="Organizer login"):
     scenario = SCENARIOS[name]
     counts = report["requests"]
     judges, teams = dashboard["judges"], dashboard["teams"]
@@ -133,7 +139,7 @@ def validate_event(name, report, dashboard, initial=0):
     if (report["failures"] or dashboard["event_status"] != "live" or len(teams) != 331
             or len(judges) != max(90, scenario.judges)
             or counts.get("Judge login", 0) != (0 if scenario.judges > 180 else scenario.judges)
-            or counts.get("Organizer login", 0) != scenario.organizers):
+            or counts.get(organizer_action, 0) != scenario.organizers):
         raise RuntimeError("Incomplete sign-in or incorrect event state")
     if name == "burst":
         if (counts.get("Acquire batch") != 90 or len(active) != 66
@@ -157,13 +163,13 @@ def validate_event(name, report, dashboard, initial=0):
           f"{report['waiting_at_stop']} waiting judges.")
 
 
-def validate_requests(rows):
+def validate_requests(rows, organizer_action="Organizer login"):
     counts = {}
     for row in rows:
         if int(row["Failure Count"]):
             raise RuntimeError(f"Request failures in {row['Name']}")
         counts[row["Name"]] = int(row["Request Count"])
-    expected = {"Judge login": 4, "Organizer login": 1, "Acquire batch": 4,
+    expected = {"Judge login": 4, organizer_action: 1, "Acquire batch": 4,
                 "Save visit": 20, "Submit ranking": 4}
     if any(counts.get(name) != count for name, count in expected.items()):
         raise RuntimeError(f"Incomplete smoke workflow: {counts}")
@@ -201,6 +207,46 @@ def baseline(tmp, seed):
         publish(completed, destination)
 
 
+def run_staging(name, state, seed):
+    from staging import ORIGIN, rehearsal, staging_session, verify_rankings
+
+    scenario = SCENARIOS[name]
+    profile = "accelerated" if name == "smoke" else "realistic"
+    run_id = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(4)
+    results = ROOT / "results" / run_id
+    config = dict(target="render", origin=ORIGIN, scenario=name, state=state, seed=seed,
+                  judges=scenario.judges, organizers=scenario.organizers, seconds=scenario.seconds,
+                  profile=profile, initial_batches=STATES[state])
+    with staging_session() as client, rehearsal(client, "Benchmark " + run_id, STATES[state]) as data:
+        results.mkdir(parents=True)
+        (results / "config.json").write_text(json.dumps(config, indent=2))
+        with tempfile.TemporaryDirectory() as directory:
+            manifest = Path(directory) / "users.json"
+            manifest.write_text(json.dumps(data))
+            command, env = workload(name, profile, scenario.seconds, seed, manifest, results, ORIGIN)
+            print(f"Running {name} on staging. Results in {results}", flush=True)
+            start = time.time()
+            with process(command, cwd=ROOT, env=env) as load:
+                if load.wait():
+                    raise subprocess.CalledProcessError(load.returncode, command)
+            end = time.time()
+        base = f"/api/events/{data['event']}"
+        dashboard = client.get(base + "/live/dashboard").raise_for_status().json()
+        requests = json.loads((results / "requests.json").read_text())
+        if name == "smoke":
+            rows = ({"Name": key, "Request Count": value["requests"], "Failure Count": value["failures"]}
+                    for key, value in requests.items())
+            validate_requests(rows, "Organizer session")
+            validate(dashboard)
+            verify_rankings(client, base)
+        else:
+            flow = json.loads((results / "workflow.json").read_text())
+            validate_event(name, flow, dashboard, STATES[state], "Organizer session")
+    (results / "validated.json").write_text(json.dumps({"start": start, "end": end}))
+    publish([results], results / "report.md")
+    print("Staging validation and cleanup passed.")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("scenario", choices=[*SCENARIOS, "check", "baseline"])
@@ -208,9 +254,14 @@ def main():
     parser.add_argument("--duration", type=int, help="override workload duration in seconds")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--state", choices=STATES, default="fresh")
-    parser.add_argument("--target", choices=["backend", "frontend"], default="backend")
+    parser.add_argument("--target", choices=["backend", "frontend", "render"], default="backend")
     parser.add_argument("--selector", choices=["native", "python"], default="native")
     args = parser.parse_args()
+    if args.target == "render" and (
+        args.scenario not in ("smoke", "expected") or args.selector != "native"
+        or args.profile or args.duration is not None
+    ):
+        parser.error("Render supports only smoke and realistic expected runs with default timing")
     if args.scenario in ("baseline", "check") and args.selector != "native":
         parser.error("This command requires the native selector")
     if args.scenario in ("smoke", "burst", "baseline", "check"):
@@ -227,6 +278,9 @@ def main():
     if not LOCUST.exists():
         subprocess.run([PYTHON, "-m", "venv", ROOT / ".venv"], check=True)
     subprocess.run([LOCUST, "-m", "pip", "install", "-q", "-r", ROOT / "requirements.txt"], check=True)
+    if args.target == "render":
+        run_staging(args.scenario, args.state, args.seed)
+        return
     with tempfile.TemporaryDirectory(dir=ROOT / "results") as directory:
         tmp = Path(directory)
         if args.scenario == "check":

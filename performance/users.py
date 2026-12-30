@@ -16,6 +16,13 @@ class EventUser(HttpUser):
     abstract = True
     wait_time = constant(5)
 
+    def organizer_login(self, index):
+        if "organizer_session" in data:
+            self.client.cookies.set("organizer_session", data["organizer_session"], path="/api", secure=True)
+            self.request("GET", "/api/organizer-accounts/session", "Organizer session")
+        else:
+            self.request("POST", "/api/organizer-accounts/login", "Organizer login", data["organizers"][index])
+
     def request(self, method, path, name, payload=None):
         with self.client.request(method, path, name=name, json=payload, catch_response=True,
                                  timeout=30, allow_redirects=False) as response:

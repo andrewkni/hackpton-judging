@@ -1,6 +1,76 @@
-# Local judging workloads
+# Judging workloads
 
 [Performance plan](PLAN.md) · [Performance measurements](../docs/performance.md)
+
+## Render Free staging
+
+Check the staging database is active and review remaining outbound bandwidth
+in Render's Billing page. From the repository root with the [backend virtual
+environment](../docs/setup.md) installed, run:
+
+```sh
+python3 performance/run.py smoke --target render
+```
+
+Enter the staging owner's username or email and password at the terminal.
+The first request may wake sleeping services. The runner targets only
+`https://hackprinceton-judging-staging-frontend.onrender.com` and authenticates
+through the frontend proxy. It needs neither Docker nor a database URL.
+
+The two-minute smoke run uses four judges and one organizer. It checks
+four saved ballots, 20 reviews and 24 points. Look for
+`Staging validation and cleanup passed.` The runner creates a uniquely
+named event, ends and deletes that event on exit, then signs out. If the
+process is killed or the network fails, check My Events for the exact
+`Benchmark <run-id>` printed at startup and remove it if necessary.
+
+Review smoke latency and remaining bandwidth before each 30-minute run:
+
+```sh
+python3 performance/run.py expected --target render --state fresh
+python3 performance/run.py expected --target render --state mid
+python3 performance/run.py expected --target render --state late
+```
+
+The 90 judges sign in individually. The 15 organizer clients share a temporary
+owner session and check it instead of repeating password logins. The password
+stays in the parent process. Session and judge codes live in a private temporary
+directory during the load. Setup uses the deployed assignment API for 0, 132
+or 237 prior batches, so project combinations can differ from local fixtures.
+Setup and validation are outside the timed window.
+
+Find HTTP latency, request counts and body sizes in
+`performance/results/<run-id>/report.md`. Use the timestamps in
+`validated.json` to correlate requests with service logs and available metrics.
+Render Free does not expose CPU and memory charts in this workspace.
+Record the deployed revision separately. Run stress and endurance locally.
+
+### API timing logs on staging
+
+Deploy the staging API with the updated [Blueprint](../render.yaml).
+Set `PERF_ENABLED=1` and leave `PERF_TIMINGS` unset. Check the API startup
+log for `Performance logging enabled: judging_perf (stdout)`. Filter the
+API logs for `judging_perf` during the smoke run. Save the JSON lines for
+the time window in `validated.json`. Set `PERF_ENABLED=0` to disable logging.
+
+Each record includes a handler name, HTTP status and Unix completion time
+(`at`). The timing records omit paths, bodies, credentials and SQL text.
+Health probes and root requests are excluded. Compare Locust latency with
+`request_ms` (backend elapsed time) and `response_start_ms` (until the API
+starts its response). The API timer excludes the frontend and network trip.
+
+Look for `checkout_ms` (including pool pre-ping), `sql_ms`, `sql_count`,
+`lock_query_ms`, `lock_held_ms`, `rebuild_ms`, `eligibility_ms` and
+`selector_ms` where applicable. Stages overlap. The lock query includes
+database execution and network time, so it only bounds lock wait time.
+
+For one uninterrupted worker, divide the change in `cpu_seconds` by the
+change in `at` and multiply by 100 to estimate average CPU as a percentage
+of one core. Use the same PID and deployment. On Linux, `peak_rss_kib`
+is the worker's peak memory since startup. These counters cover the API
+process only.
+
+## Local setup
 
 Run from the repository root on macOS or Linux with Docker Compose running,
 ports 5433 and 8001 free, and the [backend virtual environment and native
