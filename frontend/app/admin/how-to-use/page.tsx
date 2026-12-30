@@ -10,22 +10,22 @@ const steps = [
   [
     "Judges & check-in",
     "/judges",
-    "Import a CSV with Name and Email columns or add judges individually. Generate personal codes and give each judge their own code privately. Check judges in as they arrive, then assign buildings.",
+    "Import judges from a CSV or add them one at a time. Issue each judge a personal code and share it privately. Check judges in after issuing their codes, then assign buildings.",
   ],
   [
     "Teams & Devpost",
     "/teams",
-    "After submissions close, preview the Devpost CSV and check the tracks. Importing replaces the current roster and table assignments. Assign table numbers, review the placements and save.",
+    "After submissions close, preview the Devpost CSV and check the tracks. Importing replaces the current project roster and table assignments. Assign table numbers, review the placements and save.",
   ],
   [
     "Practice round",
     "/practice",
-    "Open practice and share the judge sign-in link and event ID. Each judge enters their personal code and submits a practice batch. Close practice before live judging.",
+    "Use practice to make sure every judge can sign in and complete a practice batch before live judging. At the judging meeting, share the sign-in link and event ID so each judge present can log in to their judging portal. Close practice when everyone is ready.",
   ],
   [
     "Live judging",
     "/live",
-    "Resolve the readiness blockers and start judging. Monitor progress by building, check time on batch for judges who need help, and use the batch log to correct submissions. End judging when reviews are complete.",
+    "Resolve readiness blockers and start judging. Pause a team to prevent it from receiving another review, or pause a judge to prevent them from receiving a new batch. You can abandon a judge to end their current batch immediately. Monitor batch times and make sure no judge is absent. If needed, choose View as judge to open their portal and enter scores for them. Export the spreadsheet as a last resort. Use the batch log to correct submissions, then end judging when reviews are complete.",
   ],
   [
     "Finalist selection",
@@ -62,6 +62,44 @@ export default function Guide() {
                   </Link>
                 </h2>
                 <p className="mt-1 max-w-3xl">{body}</p>
+                {path === "/judges" && (
+                  <div className="mt-3 max-w-3xl rounded-lg bg-slate-50 p-4 text-sm">
+                    <h3 className="font-semibold">Judge CSV format</h3>
+                    <p className="mt-1">
+                      Use one judge per row with a <strong>Name</strong> column and an <strong>Email</strong> column.
+                    </p>
+                    <pre className="mt-2 overflow-x-auto rounded bg-white p-3 text-xs">{`Name,Email\nAda Lovelace,ada@example.com\nGrace Hopper,grace@example.com`}</pre>
+                    <p className="mt-2">
+                      Existing judges with the same email are skipped. Personal codes are issued separately after import.
+                    </p>
+                  </div>
+                )}
+                {path === "/teams" && (
+                  <div className="mt-3 max-w-3xl rounded-lg bg-slate-50 p-4 text-sm">
+                    <h3 className="font-semibold">Devpost CSV format</h3>
+                    <p className="mt-1">
+                      Upload a UTF-8 Devpost project opt-in export. The importer recognizes these headers:
+                    </p>
+                    <ul className="mt-2 list-disc space-y-1 pl-5">
+                      <li>
+                        <strong>Required:</strong> Project Title (or Project Name), Submission Url (or Devpost URL / Project URL), and the main track (or Main Track).
+                      </li>
+                      <li>
+                        <strong>Optional:</strong> About The Project (or Description), Project Status, and Opt-In Prize (or Sponsor Track).
+                      </li>
+                    </ul>
+                    <p className="mt-2">
+                      If a header is different, choose the matching column in the mapping section. Rows with a blank
+                      status or a Submitted status are included; other statuses are skipped. Rows sharing a Devpost
+                      URL are combined into one project, so list each sponsor prize on its own row. The Opt In column
+                      is ignored.
+                    </p>
+                    <p className="mt-2">
+                      Import replaces the existing project roster, sponsor entries, and table assignments. Preview
+                      first, then import when the project list and tracks look right.
+                    </p>
+                  </div>
+                )}
               </div>
             </li>
           ))}
