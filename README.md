@@ -8,7 +8,7 @@ Run hackathon judging from check-in to finalist selection. Judges use their phon
 
 *Sample event with 80% of reviews submitted and 60% of teams fully reviewed. The building breakdown shows where more visits are needed.*
 
-## Why use HackPrinceton Judging?
+## Why use the HackPrinceton Judging App?
 
 - **Self-service scoring.** Judges submit rankings from their phones, saving organizers the work of collecting ballots and entering scores by hand.
 - **Automatic assignments.** Judges get their next five projects automatically, so organizers don’t have to plan routes or dispatch judges between batches.
@@ -73,6 +73,21 @@ First, second and third earn **3, 2 and 1 points**. Other evaluated projects rec
 Download a snapshot with **Export spreadsheet** before judging and periodically during the event. Import the latest XLSX into Google Sheets and share one copy with the organizing team. Reconcile submissions since the download before dispatching more judges.
 
 The spreadsheet uses its own assignment and scoring rules. Edits don’t sync back to the app. [Manual dispatch and recovery instructions](docs/architecture.md#spreadsheet-recovery)
+
+## Roadmap
+
+### Small improvements
+
+- [ ] Export each track’s rankings, average scores and review counts as a CSV.
+
+### Larger projects
+
+- [ ] Schedule automatic database backups and test restoring an event from a backup.
+- [ ] Connect to Discord to automate announcements for deadlines, schedule changes, workshops, and judging rounds.
+
+### Long-term vision
+
+- [ ] Expand into a hackathon operations platform with participant check-in and event scheduling.
 
 ## Acknowledgments
 
