@@ -10,7 +10,7 @@ from main import app
 from models.judge import Judge
 from models.team import Team
 from models.venue import VenueTable
-from test_practice import browser, rehearsal
+from test_practice import browser
 
 
 @pytest.mark.skipif(os.getenv("RUN_EVENT_REHEARSAL") != "1", reason="full-size event rehearsal")
@@ -43,7 +43,7 @@ def test_full_event(rehearsal):
     for _ in range(6):
         wave = []
         held = set()
-        for client, seen in zip(clients, visited):
+        for client, seen in zip(clients, visited, strict=True):
             response = client.post(live + "/judge/batch").json()
             batch = response["attempt"]
             if not batch:

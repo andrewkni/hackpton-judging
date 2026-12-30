@@ -1,5 +1,4 @@
 from test_live import check_in, tables
-from test_practice import rehearsal
 
 
 def test_repeated_absences_and_correction_of_first_absence(rehearsal):

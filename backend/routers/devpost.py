@@ -5,7 +5,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Form, HTTPException, UploadFile
 from pydantic import BaseModel, Field, StringConstraints
-from sqlalchemy import select, delete
+from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
 from database import get_session

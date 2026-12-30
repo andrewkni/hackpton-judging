@@ -124,7 +124,7 @@ def get_judges(event_id: UUID, request: Request, response: Response,
     if cipher is not None and any(judge.encrypted_code for judge in roster):
         secure_transport(request)
         now = datetime.now(timezone.utc)
-        for entry, judge in zip(entries, roster):
+        for entry, judge in zip(entries, roster, strict=True):
             entry.personal_code = readable_code(judge, cipher, now)
     return entries
 

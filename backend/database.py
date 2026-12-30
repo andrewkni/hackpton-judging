@@ -12,7 +12,7 @@ if database_url.startswith("postgres://"):
 elif database_url.startswith("postgresql://"):
     database_url = "postgresql+psycopg://" + database_url.removeprefix("postgresql://")
 
-import perf
+import perf  # noqa: E402 - Reads PERF_ENABLED after load_dotenv().
 
 options = {"poolclass": perf.MeasuredPool} if perf.ENABLED else {}
 engine = create_engine(database_url, pool_pre_ping=True, **options)

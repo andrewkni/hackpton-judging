@@ -164,7 +164,7 @@ def clear_tables(event_id: UUID, session: Session = Depends(get_session)):
 @router.delete("/delete-all")
 def delete_all_teams(event_id: UUID, session: Session = Depends(get_session)):
     with session.begin():
-        event = require_event(session, event_id, editing=True)
+        require_event(session, event_id, editing=True)
         count = session.scalar(select(func.count()).select_from(Team).where(Team.event_id == event_id)) or 0
         session.execute(delete(Team).where(Team.event_id == event_id))
     return {"deleted": count}

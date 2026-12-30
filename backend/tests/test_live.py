@@ -10,7 +10,7 @@ from main import app
 from models.live import LiveVisit
 from models.team import Team
 from models.venue import Event
-from test_practice import browser, rehearsal  # Reuse the event and organizer fixture.
+from test_practice import browser
 
 
 def tables(batch):

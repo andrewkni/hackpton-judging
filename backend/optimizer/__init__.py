@@ -3,6 +3,8 @@
 import os
 from importlib.util import find_spec
 
+__all__ = ["Candidate", "select_batch"]
+
 _require_native = os.getenv("REQUIRE_NATIVE_SELECTOR") == "1"
 _benchmark = os.getenv("PERF_SELECTOR") if os.getenv("PERF_ENABLED") == "1" else None
 if _benchmark == "python" and _require_native:

@@ -13,7 +13,7 @@ from models.team import SponsorEntry, Team
 from models.venue import Event, Room, VenueTable
 from spreadsheet_export import Snapshot, build_workbook, read_snapshot
 from test_live import add_tables, check_in
-from test_practice import browser, rehearsal
+from test_practice import browser
 
 
 def test_snapshot_uses_repeatable_read(monkeypatch):

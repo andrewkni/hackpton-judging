@@ -34,13 +34,13 @@ def test_small_pools_match_exhaustive_pair_counts(selector):
         ids = list(range(100, 100 + count))
         for _ in range(10):
             # Moved teams keep their identities even if every table changes.
-            tables = dict(zip(ids, rng.sample(range(1, 60), count)))
+            tables = dict(zip(ids, rng.sample(range(1, 60), count), strict=True))
             loads = {i: rng.choice([(0, 0), (1, 0), (0, 1), (1, 1)]) for i in ids}
             history = [rng.sample(ids + [999], 5) for _ in range(6)]
             history.append(history[0])
             pool = [selector.Candidate(i, tables[i], *loads[i]) for i in ids]
 
-            def score(batch):
+            def score(batch, history=history, tables=tables, loads=loads):
                 repeats = sum(a in old and b in old for a, b in combinations(batch, 2) for old in history)
                 locations = [tables[i] for i in batch]
                 return sum(sum(loads[i]) for i in batch), repeats, max(locations) - min(locations)

@@ -13,7 +13,7 @@ docker compose up -d --wait db
 cd backend
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install -r requirements.txt
+python -m pip install -r requirements-dev.txt
 cp -n .env.example .env
 ```
 
@@ -140,6 +140,8 @@ python -c "import optimizer._native"
 Rebuild after C++ changes and restart FastAPI. Keep the [C++ search](../backend/optimizer/selector.cpp) and [Python fallback](../backend/optimizer/reference.py) in sync. If candidate fields change, update the [bindings](../backend/optimizer/bindings.cpp) too.
 
 ## Checks
+
+With the backend virtual environment active, run `python -m ruff check .` from the repository root to lint the backend, tests, migrations and performance scripts. For an existing environment, install Ruff with `python -m pip install -r backend/requirements-dev.txt` first.
 
 Use a separate disposable PostgreSQL database for backend tests. From the activated backend directory with `DATABASE_URL` pointing to that database, run
 

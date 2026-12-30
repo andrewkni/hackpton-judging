@@ -14,7 +14,6 @@ from models import Base
 from models.live import LiveBatch, LiveVisit
 from routers import live as live_routes
 from test_live import add_tables, check_in, tables
-from test_practice import rehearsal
 
 
 @pytest.fixture(autouse=True)
@@ -114,7 +113,7 @@ def test_two_devices_cannot_silently_submit_different_scores(live, rehearsal, is
         assert (saved.organizer_updated_by is not None) == (winner is other)
         assert all(not v.held for v in saved.visits)
         points = {v.position: 4 - v.rank for v in saved.visits if v.rank}
-        assert points == dict(zip(winner["ranking"], (3, 2, 1)))
+        assert points == dict(zip(winner["ranking"], (3, 2, 1), strict=True))
     rows = rehearsal.owner.get(base + "/dashboard").json()["teams"]
     assert sum(t["submitted"] for t in rows) == 5
     assert sum(t["points"] for t in rows) == 6
@@ -178,7 +177,7 @@ def test_different_batches_can_save_together(live, monkeypatch):
     monkeypatch.setattr(routes, "active_view", synchronize)
     payload = {"version": 0, "outcomes": ["evaluated"] + [None] * 4, "ranking": []}
     responses = race(*(lambda c=c, b=b: c.patch(path + b["id"], json=payload)
-                       for c, b in zip((first, second), batches)))
+                       for c, b in zip((first, second), batches, strict=True)))
     assert all(response.is_success for response in responses)
     assert all(response.json()["attempt"]["version"] == 1 for response in responses)
 

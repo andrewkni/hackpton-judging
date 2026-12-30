@@ -3,6 +3,7 @@ from sqlalchemy.orm import Session
 
 from database import engine, get_session
 from main import app
+from test_practice import rehearsal as rehearsal
 
 
 @pytest.fixture(autouse=True)

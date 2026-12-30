@@ -72,4 +72,5 @@ def watch(load, processes, db, container, results):
         ORDER BY total_exec_time DESC LIMIT 25
     """)
     keys = [column.name for column in rows.description]
-    (results / "postgres.json").write_text(json.dumps([dict(zip(keys, row)) for row in rows], indent=2))
+    records = [dict(zip(keys, row, strict=True)) for row in rows]
+    (results / "postgres.json").write_text(json.dumps(records, indent=2))
