@@ -9,7 +9,7 @@
 - [x] **Phase 1** — Set up disposable PostgreSQL, event seeding and local smoke tests.
 - [x] **Phase 2** — Simulate judges and organizers, including a 90-judge opening burst.
 - [x] **Phase 3** — Instrument the API and run the first local baseline with 331 projects, 90 judges and 15 organizers. Three 30-minute runs met all latency targets with zero failures across 119,939 requests.
-- [x] **Phases 4A–4C** — Optimize [polling and drafts](../docs/phase4.md), then [assignment and submission](../docs/phase4c.md).
+- [x] **Phases 4A–4C** — Optimize [polling and drafts](../docs/benchmarks/README.md#polling-and-drafts), then [assignment and submission](../docs/benchmarks/README.md#assignment-and-submission).
 - [x] Compare one dashboard with 15 locally. Verify the native C++ selector and Brotli compression on Render.
 
 ## Phase 6 — Render Free staging · Next

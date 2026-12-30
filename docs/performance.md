@@ -1,11 +1,101 @@
 # Local performance checks
 
-[Performance plan and targets](../performance/PLAN.md) · [Polling and drafts](phase4.md) · [Assignment and submission](phase4c.md)
+[Performance plan and targets](../performance/PLAN.md) · [Benchmark history](benchmarks/README.md)
 
 See the [workload guide](../performance/README.md) for commands, timing profiles,
-and result files. These checks exercise one local FastAPI worker with the native
-selector and PostgreSQL 17. Locust runs on the same machine. The frontend target includes the Next.js proxy. Browser rendering and hosted
+and result files. These checks use one local FastAPI worker and PostgreSQL 17.
+The native selector is the default. Locust runs on the same machine. The frontend target includes the Next.js proxy. Browser rendering and hosted
 network latency are outside these measurements.
+
+- [Expected load across three starting states](#expected-load-across-three-starting-states)
+- [Dashboard polling comparison](#dashboard-polling-comparison)
+- [Python versus C++ under load](#python-versus-c-under-load)
+- [Batch selection in isolation](#python-versus-c-batch-selection)
+
+## Python versus C++ under load
+
+**C++ reduced p95 batch request latency by 40% in synchronized opening
+bursts with 90 judges.** The median of three run-level p95s fell from 1,400 ms to
+840 ms. This includes HTTP, database access, assignment and serialization.
+The [selector microbenchmark](#python-versus-c-batch-selection) measures
+only one part of that request.
+
+| Opening burst | Python | C++ |
+| --- | ---: | ---: |
+| Client p95 by run (ms) | 1,400 / 1,400 / 1,400 | 840 / 900 / 790 |
+| Client p50 (ms) | 970 | 570 |
+| Server p95 for requests that received a batch (ms) | 1,276 | 695 |
+| Event lock held p95 (ms) | 21.68 | 13.30 |
+| Selector p50 (ms) | 8.99 | 0.10 |
+
+Summary rows use medians across runs. All 90 judges sent a single request
+within 13 ms of each other after signing in. Each run validated 66 assigned
+batches and 24 waiting responses with zero failures. Client percentiles
+include both outcomes and use Locust's rounded buckets. The assigned-only
+row uses server measurements with a selector call. The event lock serializes
+assignments, so shorter selection reduces the time other requests queue.
+
+### Accelerated full event
+
+One four-minute run per selector simulated 90 judges and 15 organizers
+with 331 projects. Both validated 264 submitted batches, 1,320 reviews and
+1,584 points with zero HTTP failures. Assignment p95 fell 39.8%. Across
+all requests, p95 fell 7.1%. Most requests never invoke the selector.
+
+| Metric | Python | C++ |
+| --- | ---: | ---: |
+| Total requests | 8,553 | 8,566 |
+| Batch requests including waits | 425 | 439 |
+| Batch request p50 / p95 (ms) | 32 / 88 | 20 / 53 |
+| Server p95 for requests that received a batch (ms) | 96.15 | 52.30 |
+| Assignment lock held p95 (ms) | 44.48 | 22.24 |
+| All requests p95 (ms) | 84 | 78 |
+| Mean API CPU (% of one core) | 33.49 | 32.13 |
+
+Both events ran for a fixed duration with 5–10 seconds per visit. The
+single pair gives a workload-specific observation. Use the repeated burst
+comparison for the stronger claim about concurrent assignment latency.
+
+[Reproduction commands](../performance/README.md#compare-assignment-http-latency)
+· [Individual measurements](benchmarks/selector-load.csv). Runs used revision
+`8518c92577bc` with local benchmark changes, CPython 3.13.5, a Release
+extension, seed 42 and a fresh database per run. Only the selector was
+switched. Random tie breaks and request ordering can vary.
+
+## Python versus C++ batch selection
+
+The C++20 selector via pybind11 achieved a **112.93× speedup** over the
+Python reference on a synthetic replay of 264 batch selections. Median
+total selection time fell from 3,892.43 ms to 34.47 ms (99.11% reduction).
+This measures the selector alone. Database queries, candidate construction,
+reservations, HTTP and judge wait times are outside the timer.
+
+| Round | Python total (ms) | C++ total (ms) | Speedup |
+| --- | ---: | ---: | ---: |
+| 1 | 3,845.09 | 33.49 | 114.80× |
+| 2 | 3,794.00 | 34.20 | 110.94× |
+| 3 | 3,892.43 | 34.47 | 112.93× |
+| 4 | 3,970.84 | 35.24 | 112.68× |
+| 5 | 3,910.03 | 36.17 | 108.09× |
+
+[Reproduce the benchmark](../performance/README.md#python-versus-c-batch-selection)
+with seed 42. This run used the selector at `be6adc8db791`, CPython 3.13.5
+and a CMake Release build on macOS arm64. The benchmark warms both selectors,
+alternates call order and divides the median Python total by the median C++
+total. Across 1,320 timed calls per implementation, individual call medians
+were 14.24 ms and 0.130 ms respectively.
+
+The Python reference generated one sequence with 331 projects, 90 judges
+in rotation and four reviews per project as the target. Each batch finishes
+before the next assignment. Both implementations receive the same eligible
+teams and prior batches at each step. In 261 of 264 calls per round the
+shortlist contained 20 projects, giving 15,504 five-project combinations.
+The measurement includes the native binding's argument and result conversion.
+
+Both implementations returned five distinct eligible teams in table order
+with minimum review load on every call. Random tie breaking at the shortlist
+cutoff can change the search space. The benchmark checked equal scores on
+the three fixed shortlists per round. It does not establish full output parity.
 
 ## Expected load across three starting states
 
@@ -178,72 +268,3 @@ of summed dashboard request time, which limits the scope of 4D.
 This was one run per configuration directly against the local API. Repeat
 with mixed organizer activity and more batches available before generalizing.
 The body sizes exclude Render's Brotli savings.
-
-## Phase 2 verification
-
-On December 29, 2026, a five-minute accelerated run with 90 judges and 15
-organizers completed 9,066 requests with zero HTTP failures. Judges acknowledged
-1,320 notes saves and 1,320 visits. The final dashboard confirmed 264 submitted
-batches, 1,320 reviews, 1,584 points, and no active batches. Four review slots
-remained because a batch requires five projects. All 90 judges continued polling
-with no further complete batch available.
-
-| Request | Count | p95 |
-| --- | ---: | ---: |
-| Judge status | 4,701 | 1.8 s |
-| Organizer dashboard | 720 | 3.0 s |
-| Request batch | 426 | 2.9 s |
-| Autosave notes | 1,320 | 2.8 s |
-| Save visit | 1,320 | 2.9 s |
-| Submit ranking | 264 | 2.9 s |
-
-The batch endpoint returned 264 assignments, 160 temporary waits, and two
-responses with too few eligible projects. The table includes all three outcomes.
-
-These timings describe a single run with 5–10 seconds per project and seed 42.
-Use the 30-minute realistic profile with 3–5 minutes per project for the next
-baseline. Measure lock waits and event reconstruction time alongside client
-latency before choosing an optimization.
-
-## Opening assignment burst
-
-In a separate fresh event, all 90 judges signed in before the first batch
-request. Locust started the 90 assignment requests within 13.4 ms. The API
-returned 66 five-project batches and 24 waiting responses, matching the initial
-reservation limit. There were no failed requests. Assignment p95 was 1.4 s
-against the provisional 5 s burst target.
-
-## Phase 3 verification
-
-These one-minute checks on December 29, 2026 used a single Uvicorn worker,
-the native selector, PostgreSQL 17, and seed 42. Each used a separate database.
-The frontend target includes production Next.js HTTP rewrites. Workload size
-and starting state differ across runs, so these results cannot isolate proxy
-overhead or establish event capacity.
-
-| Check | Target | Prior submissions | Requests | Failures | Overall p95 |
-| --- | --- | ---: | ---: | ---: | ---: |
-| 25 users, accelerated | FastAPI | 132 | 663 | 0 | 140 ms |
-| 50 users, accelerated | Next.js | 237 | 1,018 | 0 | 240 ms |
-| 90-judge assignment burst | Next.js | 0 | 180 | 0 | 1,300 ms |
-| 105 users, realistic opening minute | FastAPI | 0 | 1,411 | 0 | 110 ms |
-
-The realistic run ended before the first 3–5 minute evaluation could finish.
-It covers the opening ramp, sign-in, assignment, and polling. The mid-event run added 21 submitted batches. The late-event run added all
-27 remaining complete batches. The burst included 90 logins followed by 90
-assignment requests, producing 66 batches and 24 waiting responses.
-
-### What to investigate in the full baseline
-
-1. **Connection checkout and event locking during bursts.** In the Next.js burst,
-   assignment p95 was 1,300 ms. Pool checkout p95 was 396 ms and the event lock
-   query p95 was 239 ms. Checkout includes connection checks. The lock query
-   includes SQL and network time, so its duration is an upper bound on lock wait.
-2. **Repeated event reconstruction.** In the late-event run, 512 judge status
-   requests spent 26.4 cumulative seconds rebuilding event state out of 41.9
-   cumulative server seconds. These totals include overlapping requests.
-3. **Selector runtime.** The 66 native calls in the burst took 10.1 ms combined.
-   Recheck under longer workloads before spending time optimizing the selector.
-
-Stage percentiles cannot be added together. Use the [full baseline](../performance/README.md#full-baseline)
-to compare matched workloads and evaluate the provisional targets.

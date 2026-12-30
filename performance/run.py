@@ -18,7 +18,7 @@ from servers import API, PROXY, ROOT, BACKEND, FRONTEND, LOCUST, PYTHON, build_f
 from report import publish
 
 
-def run(tmp, name, profile, seconds, seed, state="fresh", frontend=None, suite=None):
+def run(tmp, name, profile, seconds, seed, state="fresh", frontend=None, suite=None, selector="native"):
     import psycopg
     from cryptography.fernet import Fernet
 
@@ -37,7 +37,7 @@ def run(tmp, name, profile, seconds, seed, state="fresh", frontend=None, suite=N
                       commit=git("rev-parse", "HEAD"), dirty=bool(git("status", "--porcelain")),
                       platform=platform.platform(), cpu=platform.processor(), cores=os.cpu_count(),
                       ram_mib=os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") // 2**20,
-                      workers=1, selector="native", python=platform.python_version(), suite=suite)
+                      workers=1, selector=selector, python=platform.python_version(), suite=suite)
         (results / "config.json").write_text(json.dumps(config, indent=2))
     password = secrets.token_hex(24)
     url = f"postgresql://judging_perf:{password}@127.0.0.1:5433/judging_perf"
@@ -51,7 +51,8 @@ def run(tmp, name, profile, seconds, seed, state="fresh", frontend=None, suite=N
     def backend(*args):
         subprocess.run([PYTHON, *args], cwd=BACKEND, env=env, check=True)
 
-    backend("-c", "import optimizer._native")
+    if selector == "native":
+        backend("-c", "import optimizer._native")
     try:
         subprocess.run([*compose, "up", "-d", "--wait", "db"], env=docker_env, check=True)
         with psycopg.connect(url) as db:
@@ -64,13 +65,14 @@ def run(tmp, name, profile, seconds, seed, state="fresh", frontend=None, suite=N
             return
         backend(ROOT / "seed.py")
         users = json.loads(manifest.read_text())
-        env.update(PERF_ENABLED="1", PERF_TIMINGS=str(results / "timings.jsonl"))
+        env.update(PERF_ENABLED="1", PERF_TIMINGS=str(results / "timings.jsonl"),
+                   PERF_SELECTOR=selector)
         container = subprocess.check_output([*compose, "ps", "-q", "db"], env=docker_env, text=True).strip()
         with servers(env, frontend) as (client, processes):
             if scenario.judges > 180:
                 stage_sessions(client, users, scenario.judges)
                 manifest.write_text(json.dumps(users))
-            print(f"Running {name} ({profile}). Results in {results}", flush=True)
+            print(f"Running {name} ({profile}, {selector}). Results in {results}", flush=True)
             script = "smoke.py" if name == "smoke" else "locustfile.py"
             report = results / "workflow.json"
             load_env = dict(os.environ, PERF_MANIFEST=str(manifest), PERF_PROFILE=profile,
@@ -207,7 +209,10 @@ def main():
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--state", choices=STATES, default="fresh")
     parser.add_argument("--target", choices=["backend", "frontend"], default="backend")
+    parser.add_argument("--selector", choices=["native", "python"], default="native")
     args = parser.parse_args()
+    if args.scenario in ("baseline", "check") and args.selector != "native":
+        parser.error("This command requires the native selector")
     if args.scenario in ("smoke", "burst", "baseline", "check"):
         if args.profile or args.duration is not None or args.state != "fresh":
             parser.error("This scenario has fixed timing and starting states")
@@ -234,7 +239,8 @@ def main():
                 build_frontend(frontend)
             profile = args.profile or ("accelerated" if args.scenario == "smoke" else "realistic")
             seconds = args.duration or SCENARIOS[args.scenario].seconds
-            path = run(tmp, args.scenario, profile, seconds, args.seed, args.state, frontend)
+            path = run(tmp, args.scenario, profile, seconds, args.seed, args.state, frontend,
+                       selector=args.selector)
             publish([path], path / "report.md")
     print("Benchmark validation passed.")
 

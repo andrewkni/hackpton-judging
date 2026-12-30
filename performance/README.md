@@ -14,6 +14,42 @@ The runner uses the backend interpreter, creates a separate Locust environment
 in `performance/.venv`, and installs the pinned Locust release. The first run
 requires access to PyPI and the PostgreSQL 17 Docker image.
 
+## Python versus C++ batch selection
+
+After [building the Release extension](../docs/setup.md#batch-selector), run
+from the repository root. This benchmark runs entirely in memory.
+
+```sh
+backend/.venv/bin/python performance/benchmark_selector.py --rounds 5 --seed 42 --output performance/results/selector.json
+```
+
+The script prints the total time for each replay and the ratio of median
+totals. The optional JSON file records per-call nanoseconds, input sizes,
+and platform details. See the [results and scope](../docs/performance.md#python-versus-c-batch-selection).
+
+### Compare assignment HTTP latency
+
+Use `--selector python` for the reference implementation and `--selector native`
+for the compiled extension (default). Run the same workload with both
+selectors, one at a time. Each run starts a new server and database.
+The server logs the selected module at startup. The local Python comparison
+requires `REQUIRE_NATIVE_SELECTOR` to be unset. The baseline and check
+commands still require native code.
+
+```sh
+for impl in python native native python python native; do
+  python3 performance/run.py burst --selector "$impl" || break
+done
+for impl in python native; do
+  python3 performance/run.py expected --profile accelerated --duration 240 --selector "$impl" || break
+done
+```
+
+Compare the `Acquire batch` row in each report for client latency, including
+valid waiting responses. The server's `assign / selector_ms` row covers
+only requests that select a batch. Use `assign / lock_held_ms` to see how
+long the assignment holds the event lock. Reports group runs by selector.
+
 ## Phase 3 measurements
 
 Run a short check from the repository root. Use `check` to run backend tests
