@@ -15,14 +15,24 @@ export default function JudgeWorkspace({
   signOutDisabled?: boolean;
   children: ReactNode;
 }) {
-  return <section className="grid gap-2 p-4">
-    <div className="flex flex-wrap items-start justify-between gap-3">
-      <div>
-        <h1>{title}</h1>
-        {eventName && judgeName && <p>{eventName} · {judgeName}</p>}
+  return (
+    <section className="grid gap-2 p-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1>{title}</h1>
+          {eventName && judgeName && (
+            <p>
+              {eventName} · {judgeName}
+            </p>
+          )}
+        </div>
+        {onSignOut && (
+          <button type="button" onClick={onSignOut} disabled={signOutDisabled}>
+            Sign out
+          </button>
+        )}
       </div>
-      {onSignOut && <button type="button" onClick={onSignOut} disabled={signOutDisabled}>Sign out</button>}
-    </div>
-    {children}
-  </section>;
+      {children}
+    </section>
+  );
 }

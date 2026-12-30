@@ -154,10 +154,13 @@ From the frontend directory, run
 
 ```sh
 node --test tests/*.test.mjs
+npm run format:check
 npm run lint
 npm run typecheck
 npm run build
 ```
+
+Run `npm run format` in the frontend directory to apply Prettier. CI checks formatting with `npm run format:check`.
 
 CI runs `npm run lint` with zero warnings allowed. Existing React Hooks and image findings are counted by file and rule in [eslint-suppressions.json](../frontend/eslint-suppressions.json). After fixing a baseline finding, run `npm run lint -- --prune-suppressions` and commit the reduced counts.
 

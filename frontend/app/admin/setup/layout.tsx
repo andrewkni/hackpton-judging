@@ -5,8 +5,10 @@ import Setup from "./Setup";
 
 export default function SetupLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  return <>
-    <Setup pathname={pathname}/>
-    {children}
-  </>;
+  return (
+    <>
+      <Setup pathname={pathname} />
+      {children}
+    </>
+  );
 }

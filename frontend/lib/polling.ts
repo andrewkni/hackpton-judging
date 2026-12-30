@@ -1,4 +1,8 @@
-export function pollWhileVisible(task: () => void | Promise<void>, delay: number, { immediate = true } = {}): () => void {
+export function pollWhileVisible(
+  task: () => void | Promise<void>,
+  delay: number,
+  { immediate = true } = {},
+): () => void {
   let stopped = false;
   let running = false;
   let timer: number | undefined;

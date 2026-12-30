@@ -25,10 +25,16 @@ export default function ExportSpreadsheet({ eventId, disabled }: { eventId: stri
     }
   }
 
-  return <>
-    <button disabled={disabled || busy} onClick={download} type="button">
-      {busy ? "Exporting…" : "Export spreadsheet"}
-    </button>
-    {error && <p role="alert" className="w-full text-red-800!">{error}</p>}
-  </>;
+  return (
+    <>
+      <button disabled={disabled || busy} onClick={download} type="button">
+        {busy ? "Exporting…" : "Export spreadsheet"}
+      </button>
+      {error && (
+        <p role="alert" className="w-full text-red-800!">
+          {error}
+        </p>
+      )}
+    </>
+  );
 }
