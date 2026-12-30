@@ -181,6 +181,8 @@ npm run test:e2e
 
 Playwright starts Next.js on 127.0.0.1:3100 and FastAPI on 127.0.0.1:8100. Leave both ports free. The API runner uses the Compose credentials on 127.0.0.1:5432, creates a unique `judging_e2e_<uuid>` database, applies migrations, and seeds a temporary organizer. It ignores the application database URL and drops its own database at shutdown. CI builds Next.js with `API_ORIGIN=http://127.0.0.1:8100` and runs the production server.
 
-Desktop Chromium and iPhone-sized WebKit cover login, logout, event creation, switching and autosave. Run `npm run test:e2e -- sync.spec.ts` for just the two-session Chromium check. Use `npm run test:e2e:headed` to watch the browsers or `npm run test:e2e:ui` to debug individual steps.
+Desktop Chromium and iPhone-sized WebKit cover login, logout, event creation, switching and autosave. Run `npm run test:e2e -- setup.spec.ts` for venue mapping, judge check-in, personal codes, Devpost imports and table assignments. Each test server generates its own temporary judge code encryption key.
+
+Run `npm run test:e2e -- sync.spec.ts` for just the two-session Chromium check. Use `npm run test:e2e:headed` to watch the browsers or `npm run test:e2e:ui` to debug individual steps.
 
 Open the latest report with `npm run test:e2e:report`. Failed tests include screenshots and traces. On CI, download the `playwright-report` artifact within seven days, extract it and run `npx playwright show-report <extracted-directory>` from the frontend.
