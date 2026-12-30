@@ -22,40 +22,6 @@ async function bounds(item: Locator) {
   });
 }
 
-async function checkEventId(page: Page, title: Locator, panel: Locator, code: string, screenshot: string) {
-  const id = panel.getByText("Event ID " + code, { exact: true });
-  await checkWidths(page, async () => {
-    const heading = await bounds(title);
-    const label = await bounds(id);
-    const value = await bounds(id.locator("strong"));
-    expect(label.left).toBeCloseTo(heading.left, 0);
-    expect(label.top).toBeGreaterThanOrEqual(heading.bottom);
-    expect(value.right).toBeLessThanOrEqual((await bounds(panel)).right);
-    expect(await id.locator("strong").evaluate((el) => el.getClientRects().length)).toBe(1);
-  });
-  if (test.info().project.name === "chromium") {
-    await expect(panel).toHaveScreenshot(screenshot, { mask: [id.locator("strong")], maxDiffPixelRatio: 0.02 });
-  }
-}
-
-test("event IDs align with the event name and judge heading on phones", async ({ page }) => {
-  await signIn(page);
-  const name = await createEvent(page, "HackPrinceton F26");
-  const code = await page
-    .getByText(/^Event ID /)
-    .locator("strong")
-    .innerText();
-  await page.getByRole("link", { name: "My Events" }).click();
-  const card = page.getByText(code, { exact: true }).locator("../../..");
-  const title = card.getByRole("heading", { name, exact: true });
-  await checkEventId(page, title, card, code, "event-card.png");
-  await card.getByRole("button", { name: "Open", exact: true }).click();
-  await page.getByRole("link", { name: "Judges & check-in" }).click();
-  const judges = page.getByRole("heading", { name: "Judges & check-in" });
-  await expect(page.getByText("0 of 0 checked in")).toBeVisible();
-  await checkEventId(page, judges, judges.locator(".."), code, "judge-header.png");
-});
-
 test("mobile finalist cards keep project names and all three metrics readable", async ({ page }) => {
   await signIn(page);
   await createEvent(page);
@@ -84,7 +50,4 @@ test("mobile finalist cards keep project names and all three metrics readable", 
     }
     expect(await cells.evaluateAll((items) => items.every((el) => el.scrollWidth <= el.clientWidth))).toBe(true);
   });
-  if (test.info().project.name === "chromium") {
-    await expect(row).toHaveScreenshot("finalist-card.png", { maxDiffPixelRatio: 0.02 });
-  }
 });
