@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
 export async function signIn(page: Page, password = process.env.E2E_PASSWORD!) {
   await page.goto("/");
@@ -32,16 +32,16 @@ export async function addLocation(page: Page, kind: "building" | "room", name: s
   await expect(dialog).toBeHidden();
 }
 
-export async function mapVenue(page: Page) {
+export async function mapVenue(page: Page, tables = "1-3, 5") {
   await page
     .getByRole("navigation", { name: "Event setup steps" })
     .getByRole("link", { name: "Venues & tables" })
     .click();
   await addLocation(page, "building", "Campus");
   await addLocation(page, "room", "Hall");
-  await page.getByLabel("Tables for Hall").fill("1-3, 5");
+  await page.getByLabel("Tables for Hall").fill(tables);
   await page.getByRole("button", { name: "Save tables" }).click();
-  await expect(page.getByText("Tables 1-3, 5", { exact: true })).toBeVisible();
+  await expect(page.getByText("Tables " + tables, { exact: true })).toBeVisible();
 }
 
 export async function addJudge(page: Page) {
@@ -53,6 +53,14 @@ export async function addJudge(page: Page) {
   await roster.getByRole("button", { name: "Add judge", exact: true }).click();
   await expect(page.getByText("0 of 1 checked in")).toBeVisible();
   return roster;
+}
+
+export async function issueCode(page: Page, roster: Locator) {
+  await roster.getByRole("button", { name: "Issue code for Alex Judge" }).click();
+  await page.getByRole("button", { name: "Issue personal code" }).click();
+  const code = roster.getByLabel("Personal code");
+  await expect(code).toHaveText(/^[A-Z0-9]{4}(-[A-Z0-9]{4}){2}$/);
+  return code.innerText();
 }
 
 export async function registerTeam(page: Page, name: string, table: string) {

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { addLocation, addJudge, createEvent, mapVenue, registerTeam, signIn } from "./organizer";
+import { addLocation, addJudge, createEvent, issueCode, mapVenue, registerTeam, signIn } from "./organizer";
 
 test.beforeEach(async ({ page }) => {
   await signIn(page);
@@ -39,16 +39,12 @@ test("judge check-in, building, and personal code persist across reloads", async
   const checkIn = roster.getByRole("checkbox", { name: "Checked in" });
   await checkIn.check();
   await expect(page.getByText("1 of 1 checked in")).toBeVisible();
-  await roster.getByRole("button", { name: "Issue code for Alex Judge" }).click();
-  await page.getByRole("button", { name: "Issue personal code" }).click();
-  const code = roster.getByLabel("Personal code");
-  await expect(code).toHaveText(/^[A-Z0-9]{4}(-[A-Z0-9]{4}){2}$/);
-  const issued = await code.innerText();
+  const issued = await issueCode(page, roster);
   await page.reload();
   await expect(checkIn).toBeChecked();
   await expect(roster.getByLabel("Email")).toHaveValue("alex@example.com");
   await expect(roster.locator("option:checked")).toHaveText("Campus");
-  await expect(code).toHaveText(issued);
+  await expect(roster.getByLabel("Personal code")).toHaveText(issued);
   const checkout = page.waitForResponse(
     (response) => response.request().method() === "PATCH" && response.url().includes("/judges/"),
   );

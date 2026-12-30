@@ -187,4 +187,6 @@ Run `npm run test:e2e -- sync.spec.ts` for the two-session Chromium checks. Thes
 
 Use `npm run test:e2e:headed` to watch the browsers or `npm run test:e2e:ui` to debug individual steps.
 
+Run `npm run test:e2e -- judge.spec.ts` for the judge workflows on both browsers. Separate organizer and judge sessions exercise check-in, practice completion, the automatic switch to live judging, saved visits and notes, ranking, submission and the organizer batch log.
+
 Open the latest report with `npm run test:e2e:report`. Failed tests include screenshots and traces. On CI, download the `playwright-report` artifact within seven days, extract it and run `npx playwright show-report <extracted-directory>` from the frontend.
