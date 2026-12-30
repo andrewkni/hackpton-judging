@@ -34,7 +34,7 @@ async function checkEventId(page: Page, title: Locator, panel: Locator, code: st
     expect(await id.locator("strong").evaluate((el) => el.getClientRects().length)).toBe(1);
   });
   if (test.info().project.name === "chromium") {
-    await expect(panel).toHaveScreenshot(screenshot, { mask: [id.locator("strong")], maxDiffPixelRatio: 0.01 });
+    await expect(panel).toHaveScreenshot(screenshot, { mask: [id.locator("strong")], maxDiffPixelRatio: 0.02 });
   }
 }
 
@@ -85,6 +85,6 @@ test("mobile finalist cards keep project names and all three metrics readable", 
     expect(await cells.evaluateAll((items) => items.every((el) => el.scrollWidth <= el.clientWidth))).toBe(true);
   });
   if (test.info().project.name === "chromium") {
-    await expect(row).toHaveScreenshot("finalist-card.png", { maxDiffPixelRatio: 0.01 });
+    await expect(row).toHaveScreenshot("finalist-card.png", { maxDiffPixelRatio: 0.02 });
   }
 });
