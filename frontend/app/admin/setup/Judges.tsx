@@ -370,12 +370,18 @@ export default function Judges({ base, eventId, buildings, hasMappedTables, edit
             ))}
           </select>
         </label>
-        <label className="flex min-h-11 items-center gap-2 md:justify-center">
+        <label
+          className="flex min-h-11 items-center gap-2 md:justify-center"
+          title={!judge?.personal_code ? "Issue a personal code first" : undefined}
+        >
           <input
             name="checked_in"
             type="checkbox"
             checked={details?.checked_in}
-            disabled={!editable && !(live && (details?.checked_in || (details?.building_id && judge?.personal_code)))}
+            disabled={
+              !judge?.personal_code ||
+              (!editable && !(live && (details?.checked_in || details?.building_id)))
+            }
             onChange={(event) => judge && saveField(judge, "checked_in", event.target.checked)}
             className="max-h-5 min-h-0! w-5! accent-orange-600"
           />
