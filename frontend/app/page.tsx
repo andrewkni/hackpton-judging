@@ -31,7 +31,7 @@ export default function Home() {
           <Link className="primary rounded-lg px-5 py-3 text-sm font-semibold" href="/judge">
             Judge sign-in
           </Link>
-          <Link className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold" href="/admin/setup">
+          <Link className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold" href="/admin/events">
             Organizer sign-in
           </Link>
         </div>
