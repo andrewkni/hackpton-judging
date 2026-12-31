@@ -10,6 +10,7 @@ from sqlalchemy import func, select, tuple_
 from sqlalchemy.orm import Session, joinedload, raiseload
 
 from auth import OrganizerAccess, require_organizer
+from dashboard_cache import dashboard_cache
 from database import get_session
 from models.judge import Judge
 from models.live import BatchCorrection, LiveBatch, LiveVisit
@@ -18,7 +19,7 @@ from models.team import Team
 from models.venue import Building, Event, Room, VenueTable
 from optimizer import Candidate, select_batch
 from perf import stage, timed
-from routers.judge_access import judge_session
+from routers.judge_access import judge_session, judge_session_query
 from routers.practice import BATCH_SIZE, Progress
 from routers.readiness import readiness_report
 from routers.venues import require_event
@@ -324,6 +325,10 @@ def current_judge_view(session: Session, event: Event, judge: Judge):
     batch = active_batch(session, judge)
     if batch is not None:
         return active_view(session, event, judge, batch)
+    return idle_judge_view(session, event, judge)
+
+
+def idle_judge_view(session: Session, event: Event, judge: Judge):
     state = JudgeAvailability(session, event, judge)
     if state.last_state == "active":
         # A concurrent assignment committed after the first lookup.
@@ -398,15 +403,23 @@ def reopen_judging(event_id: UUID, session: Session = Depends(get_session)):
 
 
 @organizer_router.get("/dashboard")
-def dashboard(event_id: UUID, response: Response, session: Session = Depends(get_session)):
-    event = require_event(session, event_id)
+def dashboard(event_id: UUID, response: Response, session: Session = Depends(get_session), poll: bool = False):
     response.headers["Cache-Control"] = "no-store"
+    if poll:
+        # Authorization has completed and released its connection before waiting.
+        data = dashboard_cache(event_id).read(lambda: build_dashboard(session, event_id))
+    else:
+        data = build_dashboard(session, event_id)
+    return {**data, "server_time": datetime.now(timezone.utc)}
+
+
+def build_dashboard(session: Session, event_id: UUID):
+    event = require_event(session, event_id)
     data = EventBatches(session, event)
     buildings = {building.id: building.name for building in
                  session.scalars(select(Building).where(Building.event_id == event_id))}
     judges = session.scalars(select(Judge).where(Judge.event_id == event_id, Judge.checked_in | Judge.paused)
                              .order_by(Judge.name, Judge.id))
-    now = datetime.now(timezone.utc)
 
     rows = []
     for judge in judges:
@@ -422,7 +435,7 @@ def dashboard(event_id: UUID, response: Response, session: Session = Depends(get
         })
 
     return {
-        "event_status": event.status, "server_time": now, "judges": rows,
+        "event_status": event.status, "judges": rows,
         "target_reviews_per_team": event.target_reviews_per_team,
         "teams": [
             {"id": team.id, "name": team.project_name, "main_track": team.main_track,
@@ -569,9 +582,24 @@ def abandon(event_id: UUID, judge_id: UUID, data: Abandon,
 
 @router.get("/judge")
 def judge_view(event_id: UUID, request: Request, response: Response, session: Session = Depends(get_session)):
-    judge = authenticated_judge(session, event_id, request)
+    # Read the authenticated judge, event and optional active batch together.
+    query = judge_session_query(request, event_id, datetime.now(timezone.utc))
+    if query is None:
+        raise HTTPException(401, "Sign in with the event ID and your personal code.")
+    row = session.execute(
+        query.add_columns(Event, LiveBatch).join_from(Judge, Event, Event.id == Judge.event_id)
+        .outerjoin_from(Judge, LiveBatch, (LiveBatch.judge_id == Judge.id)
+                        & (LiveBatch.event_id == Judge.event_id) & (LiveBatch.state == "active"))
+        .options(joinedload(LiveBatch.visits))
+    ).unique().one_or_none()
+    if row is None:
+        raise HTTPException(401, "Sign in with the event ID and your personal code.")
+    judge, event, batch = row
+    require_event(session, event_id)  # Identity map hit, including the archive check.
     response.headers["Cache-Control"] = "no-store"
-    return current_judge_view(session, require_event(session, event_id), judge)
+    if batch is not None:
+        return active_view(session, event, judge, batch)
+    return idle_judge_view(session, event, judge)
 
 
 @timed("prepare_ms")

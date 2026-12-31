@@ -2,9 +2,10 @@ from fastapi import Depends, FastAPI
 
 import perf
 from auth import require_organizer
+from dashboard_cache import invalidate_dashboard
 from routers import devpost, export, judge_access, judges, live, organizers, practice, readiness, teams, venues
 
-app = FastAPI(title="HackPrinceton Judging")
+app = FastAPI(title="HackPrinceton Judging", dependencies=[Depends(invalidate_dashboard, scope="function")])
 for router in (venues.router, teams.router, devpost.router, judges.router, export.router):
     app.include_router(router, dependencies=[Depends(require_organizer)])
 app.include_router(practice.router)

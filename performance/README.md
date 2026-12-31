@@ -297,6 +297,13 @@ at their workload limit continue watching their status until the timer ends.
 For every 15 organizers, eight monitor the dashboard, three also check the log,
 two alternate between the team and judge lists, and two alternate between
 rankings and individual judge views. Rankings use dashboard data as in the UI.
+The first dashboard read and the final validation always request fresh data.
+Subsequent live dashboard polls use `?poll=true`. Each worker shares a
+snapshot for up to two seconds after building it. Successful event writes
+invalidate that worker's snapshot. Manual refreshes bypass sharing. Count
+dashboard records with `rebuild_ms` to measure builds and compare
+`sql_count` on judge reads with `active_view_ms` to measure active reads.
+
 The dashboard and log refresh every five seconds. Individual views refresh
 every four seconds. At most two organizer password checks run concurrently
 to limit local memory use during sign-in.
