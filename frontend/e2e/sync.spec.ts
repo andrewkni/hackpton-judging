@@ -9,7 +9,8 @@ const test = base.extend<{ other: Page }>({
     const other = await browser.newPage();
     try {
       await signIn(other);
-      await other.getByLabel("Current event").selectOption({ label: name });
+      const event = other.getByRole("group", { name, exact: true });
+      await event.getByRole("button", { name: "Open", exact: true }).click();
       await expect(other.getByLabel("Hackathon name")).toHaveValue(name);
       await runTest(other);
     } finally {
