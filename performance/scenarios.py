@@ -17,6 +17,7 @@ SCENARIOS = {
     "smoke": Scenario(4, 1, 120),
     "light": Scenario(21, 4, 600),
     "moderate": Scenario(43, 7, 600),
+    "opening": Scenario(90, 15, 120),
     "expected": Scenario(90, 15, 1800),
     "dashboard-1": Scenario(90, 1, 1800),
     "dashboard-15": Scenario(90, 15, 1800),

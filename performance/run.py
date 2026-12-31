@@ -27,8 +27,9 @@ def workload(name, profile, seconds, seed, manifest, results, origin, polling="a
     report = results / "workflow.json"
     load_env = dict(os.environ, PERF_MANIFEST=str(manifest), PERF_PROFILE=profile,
                     PERF_SCENARIO=name, PERF_POLLING=polling, PERF_SEED=str(seed), PERF_REPORT=str(report))
+    rate = SCENARIOS[name].users if name == "opening" else 10
     command = [LOCUST, "-m", "locust", "-f", script, "--headless",
-               "--host", origin, "-u", str(SCENARIOS[name].users), "-r", "10",
+               "--host", origin, "-u", str(SCENARIOS[name].users), "-r", str(rate),
                "-t", f"{seconds}s", "--stop-timeout", "35", "--only-summary",
                "--csv", str(results / name)]
     return command, load_env
@@ -97,6 +98,8 @@ def run(tmp, name, profile, seconds, seed, state="fresh", frontend=None, suite=N
                 start = time.time()
                 with process(command, cwd=ROOT, env=load_env) as load:
                     watch(load, processes, db, container, results)
+                    if name == "opening":
+                        opening_summary(results)
                     if load.returncode:
                         raise subprocess.CalledProcessError(load.returncode, command)
                 end = time.time()
@@ -133,6 +136,29 @@ def stage_sessions(client, users, count):
     users["sessions"] = sessions
 
 
+def opening_summary(results):
+    """Keep request diagnostics even when Locust exits on HTTP failures."""
+    requests = json.loads((results / "requests.json").read_text())
+    flow = json.loads((results / "workflow.json").read_text())
+    lines = ["# Opening measurements", "",
+             f"Judge login dispatch spread: {flow.get('login_dispatch_ms', 0):.0f} ms",
+             f"Assigned: {flow['assignments'].get('judging', 0)} · Waiting: {flow['waiting_at_stop']}",
+             f"HTTP failures: {flow['failures']}", "",
+             "| Operation | Attempts | Failures | Median ms | p95 ms |",
+             "| --- | ---: | ---: | ---: | ---: |"]
+    for label in ("Judge login", "Judge status", "Acquire batch", "Organizer login", "Organizer session", "Dashboard"):
+        row = requests.get(label)
+        if row:
+            lines.append(f"| {label} | {row['requests']} | {row['failures']} | {row['p50']:.0f} | {row['p95']:.0f} |")
+    p95 = requests.get("Acquire batch", {}).get("p95")
+    outcome = "no samples" if p95 is None else ("met" if p95 < 5000 else "missed")
+    lines += ["", f"Batch request p95 target under 5 s — {outcome}.",
+              "These are client measurements. Only validated.json confirms successful reconciliation and cleanup."]
+    summary = "\n".join(lines) + "\n"
+    (results / "opening.md").write_text(summary)
+    print(summary, flush=True)
+
+
 def validate_event(name, report, dashboard, initial=0, organizer_action="Organizer login"):
     scenario = SCENARIOS[name]
     counts = report["requests"]
@@ -153,6 +179,12 @@ def validate_event(name, report, dashboard, initial=0, organizer_action="Organiz
     elif (counts.get("Dashboard", 0) < scenario.organizers
           or counts.get("Judge status", 0) < scenario.judges or (not active and not batches)):
         raise RuntimeError("Missing user activity")
+    if name == "opening" and (
+        len(active) != 66 or report["waiting_at_stop"] != 24
+        or report["last_status"] != {"judging": 66, "waiting": 24}
+        or counts.get("Autosave notes", 0) or pending or batches
+    ):
+        raise RuntimeError("Expected 66 active batches, 24 waiting judges and no evaluations")
     if (counts.get("Submit ranking", 0) != batches
             or counts.get("Save visit", 0) != 5 * batches + pending
             or counts.get("Autosave notes", 0) < counts.get("Save visit", 0)
@@ -212,8 +244,25 @@ def baseline(tmp, seed):
         publish(completed, destination)
 
 
-def run_staging(name, state, seed, opening=None, polling="adaptive"):
-    from staging import ORIGIN, rehearsal, staging_session, verify_rankings
+def run_staging(name, state, seed, opening=None, polling="adaptive", repeat=1):
+    from staging import staging_session
+
+    with staging_session() as client:
+        next_start = None
+        for index in range(repeat):
+            if next_start is not None:
+                # Avoid measuring the shared-IP limit instead of login throughput.
+                delay = max(0, next_start - time.monotonic())
+                print(f"Waiting {delay:.0f}s for the five-minute login window.", flush=True)
+                time.sleep(delay)
+            if repeat > 1:
+                print(f"Opening trial {index + 1} of {repeat}", flush=True)
+            started = staging_trial(client, name, state, seed, opening, polling)
+            next_start = started + 305
+
+
+def staging_trial(client, name, state, seed, opening, polling):
+    from staging import ORIGIN, rehearsal, verify_rankings
 
     scenario = SCENARIOS[name]
     profile = "accelerated" if name == "smoke" else "realistic"
@@ -222,7 +271,7 @@ def run_staging(name, state, seed, opening=None, polling="adaptive"):
     config = dict(target="render", origin=ORIGIN, scenario=name, state=state, seed=seed,
                   judges=scenario.judges, organizers=scenario.organizers, seconds=scenario.seconds,
                   profile=profile, initial_batches=STATES[state], polling=polling_policy(name, polling))
-    with staging_session() as client, rehearsal(client, "Benchmark " + run_id, STATES[state]) as data:
+    with rehearsal(client, "Benchmark " + run_id, STATES[state]) as data:
         if opening:
             config["opening"] = data["opening"] = opening
         results.mkdir(parents=True)
@@ -232,9 +281,13 @@ def run_staging(name, state, seed, opening=None, polling="adaptive"):
             manifest.write_text(json.dumps(data))
             command, env = workload(name, profile, scenario.seconds, seed, manifest, results, ORIGIN, polling)
             print(f"Running {name} on staging. Results in {results}", flush=True)
+            started = time.monotonic()
             start = time.time()
             with process(command, cwd=ROOT, env=env) as load:
-                if load.wait():
+                load.wait()
+                if name == "opening":
+                    opening_summary(results)
+                if load.returncode:
                     raise subprocess.CalledProcessError(load.returncode, command)
             end = time.time()
         base = f"/api/events/{data['event']}"
@@ -252,11 +305,14 @@ def run_staging(name, state, seed, opening=None, polling="adaptive"):
     (results / "validated.json").write_text(json.dumps({"start": start, "end": end}))
     publish([results], results / "report.md")
     print("Staging validation and cleanup passed.")
+    return started
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("scenario", choices=[*SCENARIOS, "check", "baseline"])
+    parser.add_argument("--repeat", type=int, choices=[1, 2, 3], default=1,
+                        help="Render opening trials with one sign-in and separate benchmark events")
     parser.add_argument("--polling", choices=["adaptive", "fixed"], help="Judge status timing (fixed uses 5s)")
     parser.add_argument("--profile", choices=["accelerated", "realistic"])
     parser.add_argument("--duration", type=int, help="override workload duration in seconds")
@@ -267,19 +323,21 @@ def main():
     parser.add_argument("--opening", choices=["together", "staggered"],
                         help="After four Render smoke logins, request batches together or five seconds apart")
     args = parser.parse_args()
-    if args.polling and args.scenario in ("smoke", "burst", "check", "baseline"):
+    if args.repeat != 1 and (args.scenario != "opening" or args.target != "render"):
+        parser.error("--repeat requires opening --target render")
+    if args.polling and args.scenario in ("smoke", "burst", "opening", "check", "baseline"):
         parser.error("--polling requires an individual workload with judge polling")
     polling = args.polling or "adaptive"
     if args.opening and (args.target != "render" or args.scenario != "smoke"):
         parser.error("--opening requires smoke --target render")
     if args.target == "render" and (
-        args.scenario not in ("smoke", "expected") or args.selector != "native"
+        args.scenario not in ("smoke", "opening", "expected") or args.selector != "native"
         or args.profile or args.duration is not None
     ):
-        parser.error("Render supports only smoke and realistic expected runs with default timing")
+        parser.error("Render supports smoke, opening and realistic expected runs with default timing")
     if args.scenario in ("baseline", "check") and args.selector != "native":
         parser.error("This command requires the native selector")
-    if args.scenario in ("smoke", "burst", "baseline", "check"):
+    if args.scenario in ("smoke", "burst", "opening", "baseline", "check"):
         if args.profile or args.duration is not None or args.state != "fresh":
             parser.error("This scenario has fixed timing and starting states")
     if args.scenario in ("baseline", "check") and args.target != "backend":
@@ -294,7 +352,7 @@ def main():
         subprocess.run([PYTHON, "-m", "venv", ROOT / ".venv"], check=True)
     subprocess.run([LOCUST, "-m", "pip", "install", "-q", "-r", ROOT / "requirements.txt"], check=True)
     if args.target == "render":
-        run_staging(args.scenario, args.state, args.seed, args.opening, polling)
+        run_staging(args.scenario, args.state, args.seed, args.opening, polling, args.repeat)
         return
     with tempfile.TemporaryDirectory(dir=ROOT / "results") as directory:
         tmp = Path(directory)

@@ -9,6 +9,7 @@ network latency are outside the local measurements.
 
 - [Render Free expected load](#render-free-expected-load)
 - [Adaptive polling opening check](#adaptive-polling-opening-check)
+- [Simultaneous sign-in and assignment](#simultaneous-sign-in-and-assignment)
 - [Render staging smoke test](#render-staging-smoke-test)
 - [Opening assignment timings](#opening-assignment-timings)
 - [Expected load across three starting states](#expected-load-across-three-starting-states)
@@ -99,6 +100,24 @@ dashboard rebuilds per dashboard request and SQL statements per active
 judge read separately. A single combined run measures their joint effect
 on client latency. It cannot isolate each change's contribution.
 
+### Combined read optimizations on Render Free
+
+Run `20261231-201900-2f867dda` recorded 10,123 requests with a 290 ms
+median and 1,700 ms p95. Four judge logins timed out during the opening.
+Batch request p95 was 18 s. From 90 to 950 seconds, before the interruption,
+mean response time fell from 2,246 ms in the adaptive baseline to 406 ms.
+
+The load generator slept during the run. Locust history has a 268-second
+gap from 12:35:49 to 12:40:17 Pacific. Three dashboard timeouts coincided
+with wake. All 73 ranking requests were acknowledged. The interrupted
+workload cannot establish uninterrupted throughput or final reconciliation.
+A separate staging check confirmed the benchmark event was gone.
+
+Of 780 late API timing records, 172 of 245 dashboards reused a snapshot
+and all 300 active judge reads used two SQL statements. Test the
+[opening](../performance/README.md#two-minute-opening-check) separately
+before repeating the full workload with idle sleep inhibited.
+
 ## Adaptive polling opening check
 
 Two 90-second local API runs used 90 judges, 15 mixed organizers, 331
@@ -140,6 +159,45 @@ confirmed 66 active batches and 24 waiting judges. Counts use the validated
 The new run reused 197 snapshots. Local latency changed little. Frequent
 writes later in judging can invalidate snapshots more often. The hosted
 30-minute run still needs to cover those writes and the login burst.
+
+## Simultaneous sign-in and assignment
+
+The [two-minute opening check](../performance/README.md#two-minute-opening-check)
+starts 90 judges and 15 organizers in one wave. On Render Free, run
+`20261231-205537-8ca18fb9` dispatched the judge logins within 12 ms.
+All 939 HTTP requests succeeded and cleanup passed. Of 90 judges, 66
+received batches, 23 received a waiting response to a batch request and
+one waited after checking status. Batch request p95 was 12 seconds, above
+the five-second target. Judge login p95 was 16 seconds.
+
+The revised API commits the IP attempt counter before taking a shared event
+lock and locking just the matching judge for code redemption. The shared
+lock still excludes event closure. Assignments retain the exclusive event
+lock. When all visits remain held and a judge has no history, unvisited
+teams are the entire eligible set. A status read needs only five. Assignment
+uses all eligible teams and skips redundant history and active-batch queries.
+The full calculation handles released visits and insufficient candidates.
+
+### Local comparison
+
+The following direct API runs used one worker, seed 42, a fresh database
+per trial and the native selector. Times are milliseconds. The assignment
+lock column is the median time held for the 66 successful assignments.
+Batch request percentiles include waits.
+
+| Run | Login p50 | Login p95 | Batch p50 | Batch p95 | Assignment lock |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Before `20261231-205313-5f9af490` | 230 | 370 | 700 | 960 | 11.98 |
+| After `20261231-210200-79961502` | 240 | 340 | 480 | 750 | 8.30 |
+| After `20261231-210408-0c0bcf0e` | 260 | 330 | 520 | 720 | 8.39 |
+| After `20261231-210616-f3f926b2` | 250 | 330 | 480 | 730 | 8.23 |
+
+All three new trials validated 66 active batches and 24 waiting judges
+with no HTTP failures across 270 logins. Median SQL count per successful
+assignment fell from nine to seven.
+The median of the three new batch p95s was 730 ms, 24% below the single
+baseline. Login p95 improved but median login time increased. Repeat on the
+deployed API before drawing conclusions about Render Free.
 
 ## Render staging smoke test
 

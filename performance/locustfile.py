@@ -26,6 +26,7 @@ password_checks = Semaphore(2)
 assignments = Counter()
 last_status = {}
 burst_starts = []
+login_starts = []
 waiting = {}
 wait_seconds = []
 submitted = set()
@@ -41,6 +42,8 @@ def report(environment, **kwargs):
         "waiting_at_stop": len(waiting), "completed_wait_seconds": wait_seconds,
         "failures": environment.stats.total.num_failures,
     }
+    if login_starts:
+        results["login_dispatch_ms"] = (max(login_starts) - min(login_starts)) * 1000
     if burst_starts:
         results["burst_dispatch_ms"] = (max(burst_starts) - min(burst_starts)) * 1000
     Path(os.environ["PERF_REPORT"]).write_text(json.dumps(results, indent=2))
@@ -56,6 +59,8 @@ class JudgeUser(EventUser):
         if "sessions" in data:
             self.client.cookies.set("judge_session", data["sessions"][self.index], path="/api")
         else:
+            if name == "opening":
+                login_starts.append(monotonic())
             self.request("POST", "/api/judge-access/redeem", "Judge login",
                          {"event_id": data["join"], "code": data["codes"][self.index]})
         self.batch = None
@@ -90,7 +95,8 @@ class JudgeUser(EventUser):
                 raise RuntimeError("Invalid assignment")
             if self.index in waiting:
                 wait_seconds.append(monotonic() - waiting.pop(self.index))
-            self.plan_visit()
+            if name != "opening":
+                self.plan_visit()
         elif view["status"] in ("waiting", "awaiting_submissions", "insufficient_teams"):
             waiting.setdefault(self.index, monotonic())
 
@@ -101,7 +107,7 @@ class JudgeUser(EventUser):
         previous = self.batch
         self.batch = current
         if current:
-            if not previous or previous["id"] != current["id"]:
+            if name != "opening" and (not previous or previous["id"] != current["id"]):
                 self.plan_visit()
         elif view["status"] == "ready" and monotonic() >= self.cooldown:
             self.acquire()
@@ -159,7 +165,7 @@ class JudgeUser(EventUser):
         if name == "burst":
             return 60
         deadline = self.poll_at
-        if self.batch:
+        if self.batch and name != "opening":
             deadline = min(deadline, self.notes_at, self.visit_at)
         return max(0, deadline - monotonic())
 
@@ -169,6 +175,8 @@ class JudgeUser(EventUser):
             return
         if monotonic() >= self.poll_at:
             self.refresh()
+        if name == "opening":
+            return
         if self.batch and monotonic() >= self.notes_at:
             self.save(True)
         elif self.batch and monotonic() >= self.visit_at:

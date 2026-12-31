@@ -18,6 +18,7 @@ from database import get_session
 from models.judge import Judge, JudgeLoginLimit
 from models.venue import Event
 from organizer_security import token_digest
+from perf import stage
 
 router = APIRouter(prefix="/api/judge-access", tags=["Judge access"])
 organizer_router = APIRouter(prefix="/api/events/{event_id}/judges",
@@ -175,15 +176,23 @@ def redeem_code(data: RedeemCode, request: Request, response: Response,
     needs_check_in = False
     join_code = "".join(data.event_id.upper().split())
     code = normalize_code(data.code)
-    with session.begin():
+    # Commit the attempt before waiting for any event or judge lock. Judges on
+    # the same network share this counter, including failed sign-in attempts.
+    with stage("login_limit"), session.begin():
         client = request.client.host if request.client else "unknown"
         if not permit_attempt(session, token_digest(client), now):
             raise HTTPException(429, "Too many sign-in attempts. Wait a few minutes and try again.")
-        event = session.scalar(select(Event).where(Event.join_code == join_code).with_for_update())
+    with session.begin():
+        # Share the event lock with other sign-ins, but exclude closure and
+        # roster changes. Serialize redemption of the same judge's code.
+        with stage("login_event"):
+            event = session.scalar(select(Event).where(Event.join_code == join_code).with_for_update(read=True))
         if event and not event.archived and event.status != "closed" and len(code) == CODE_LENGTH:
-            judge = session.scalar(select(Judge).where(Judge.event_id == event.id,
-                Judge.code_digest == token_digest(code),
-                or_(Judge.code_expires_at.is_(None), Judge.code_expires_at > now)))
+            now = datetime.now(timezone.utc)
+            with stage("login_judge"):
+                judge = session.scalar(select(Judge).where(Judge.event_id == event.id,
+                    Judge.code_digest == token_digest(code),
+                    or_(Judge.code_expires_at.is_(None), Judge.code_expires_at > now)).with_for_update())
             if judge and not judge.checked_in:
                 needs_check_in = True
             elif judge:

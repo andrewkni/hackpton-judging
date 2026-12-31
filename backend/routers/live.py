@@ -136,17 +136,43 @@ class JudgeAvailability(Availability):
     """Read one judge's history and one summary row per active team in their building."""
 
     @timed("availability_ms")
-    def __init__(self, session: Session, event: Event, judge: Judge):
+    def __init__(self, session: Session, event: Event, judge: Judge, *, status_only=False):
         super().__init__(event)
         with stage("batch_states"):
             states = session.scalars(select(LiveBatch.state).where(
                 LiveBatch.event_id == event.id, LiveBatch.judge_id == judge.id
             ).order_by(LiveBatch.assigned_at, LiveBatch.id)).all()
         self.last_state = states[-1] if states else None
+        self.has_active_batch = "active" in states
+        self.opening = False
         self.completed[judge.id] = states.count("submitted")
-        if (event.status != "live" or judge.paused or not judge.checked_in or judge.building_id is None
+        if (self.has_active_batch or event.status != "live" or judge.paused or not judge.checked_in or judge.building_id is None
                 or self.completed[judge.id] >= event.max_batches_per_judge):
             return
+
+        # Before the first release, every previously assigned team is still
+        # held. All unvisited teams have zero load and no overlapping history.
+        # Check both conditions in one statement, including for unlocked reads.
+        if not states:
+            with stage("team_summary"):
+                released = select(LiveVisit.batch_id).join(LiveBatch).where(
+                    LiveBatch.event_id == event.id, LiveVisit.held.is_(False)
+                ).exists()
+                visited = select(LiveVisit.team_id).where(LiveVisit.team_id == Team.id).exists()
+                opening = (
+                    select(Team.id, Team.team_number, Team.table_number, Team.project_name)
+                    .select_from(Team).join(Team.location).join(VenueTable.room)
+                    .where(Team.event_id == event.id, Team.status == "active",
+                           Room.building_id == judge.building_id, ~released, ~visited)
+                    .order_by(Team.table_number, Team.team_number)
+                )
+                untouched = session.execute(opening.limit(BATCH_SIZE) if status_only else opening).all()
+            if len(untouched) >= BATCH_SIZE:
+                with stage("availability_build"):
+                    self.opening = True
+                    self.teams = {team.id: team for team in untouched}
+                    self.by_building[judge.building_id] = untouched
+                return
 
         # Count occupied slots even above a reduced target. A first excused
         # absence has no slot, but still counts as seen (as do abandoned visits).
@@ -329,13 +355,13 @@ def current_judge_view(session: Session, event: Event, judge: Judge):
 
 
 def idle_judge_view(session: Session, event: Event, judge: Judge):
-    state = JudgeAvailability(session, event, judge)
-    if state.last_state == "active":
+    state = JudgeAvailability(session, event, judge, status_only=True)
+    if state.has_active_batch:
         # A concurrent assignment committed after the first lookup.
         batch = active_batch(session, judge)
         if batch is not None:
             return active_view(session, event, judge, batch)
-        state = JudgeAvailability(session, event, judge)
+        state = JudgeAvailability(session, event, judge, status_only=True)
     return state.idle_view(judge, state.judge_status(judge))
 
 
@@ -612,7 +638,7 @@ def prepare_candidates(session, data, eligible):
         # Only teams currently eligible in this building can overlap a new batch.
         numbers = {team.id: team.team_number for team in eligible}
     with stage("history_query"):
-        pairs = session.execute(
+        pairs = [] if data.opening else session.execute(
             select(LiveVisit.batch_id, LiveVisit.team_id).join(LiveBatch)
             .where(LiveBatch.event_id == data.event.id, LiveBatch.state != "abandoned",
                    LiveVisit.team_id.in_(numbers))
@@ -630,11 +656,11 @@ measured_select = timed("selector_ms")(select_batch)
 
 def assign_batch(session: Session, event: Event, judge: Judge):
     """Both portals call this under the event lock after authorizing the judge."""
+    data = JudgeAvailability(session, event, judge)
     with stage("active_batch_lookup"):
-        active = active_batch(session, judge)
+        active = active_batch(session, judge) if data.has_active_batch else None
     if active is not None:
         return active_view(session, event, judge, active)
-    data = JudgeAvailability(session, event, judge)
     with stage("readiness"):
         eligible = data.candidates(judge)
         status = data.judge_status(judge, eligible)
@@ -738,7 +764,7 @@ def write_batch(event_id: UUID, batch_id: UUID, data: LiveProgress, session: Ses
             if organizer is not None:
                 return {key: view[key] for key in ("judge_name", "attempt", "status")}
             return view
-        state = JudgeAvailability(session, event, judge)
+        state = JudgeAvailability(session, event, judge, status_only=True)
         status = state.judge_status(judge)
         if organizer is not None:
             return {"judge_name": judge.name, "attempt": load_batch_payload(session, event, judge, batch),

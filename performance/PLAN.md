@@ -1,6 +1,6 @@
 # Judging performance plan
 
-**Next up** — Compare shared dashboard polls and the joined judge read against the adaptive Render Free baseline.
+**Next up** — Deploy the opening changes, then repeat the [two-minute opening check](README.md#two-minute-opening-check) three times on Render Free before another 30-minute rehearsal.
 
 [Workload guide](README.md) · [Local results](../docs/performance.md) · [Staging checks](../docs/setup.md#verify-staging-performance-settings)
 
@@ -28,11 +28,14 @@
 - [x] Attempt the [fresh 105-user baseline](../docs/performance.md#render-free-expected-load) on Render Free. One login timed out, latency exceeded targets and final reconciliation is unverified.
 - [x] Match the live judge polling intervals in Locust and retain the fixed five-second control.
 - [x] Repeat fresh with [adaptive polling](../docs/performance.md#adaptive-polling-on-render-free). Judge reads fell 69%, but two logins timed out and latency exceeded targets.
-- [ ] Repeat fresh with both read optimizations. Check dashboard rebuild frequency, active judge SQL count, all sign-ins, zero failures, validated totals, cleanup and the targets below.
+- [x] Measure [both read optimizations](../docs/performance.md#combined-read-optimizations-on-render-free). Four login timeouts preceded a separate interruption when the load generator slept.
+- [x] Record the [original hosted opening](../docs/performance.md#simultaneous-sign-in-and-assignment). Correctness passed but batch request p95 was 12 seconds.
+- [ ] In each of three runs verify 90 successful logins, 15 organizer checks, 66 active batches, 24 waiting judges, zero failures and batch request p95 below five seconds in the hosted opening check.
+- [ ] Repeat fresh without interruption. Check sign-ins, failures, validated totals, cleanup and the targets below.
 - [ ] After fresh passes, run 105 users for 30 minutes each at mid (132 prior batches) and late (237).
 - [ ] Compare latency, failures, bandwidth and available resource metrics with local results. Recommend an event-day configuration based on measured capacity.
 
-If fresh still misses targets, measure shared dashboard snapshots, lighter status queries and pool checkout delays before considering SSE or additional compute.
+If opening still misses targets, compare login stage timings with connection checkout, assignment lock waits and API CPU before changing compute.
 
 ## Phase 5 — Local capacity and reliability · After staging
 

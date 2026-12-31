@@ -1,9 +1,14 @@
 """Workload checks that run without Docker or Locust."""
 from collections import Counter
+from contextlib import nullcontext
+import sys
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
 
-from run import stage_sessions, validate_event
+from run import opening_summary, run_staging, stage_sessions, validate_event, workload
 from scenarios import SCENARIOS, organizer_role
 
 
@@ -42,6 +47,59 @@ class ScenarioChecks(unittest.TestCase):
             "submissions": 0, "waiting_at_stop": 24,
             "assignments": {"judging": 66, "waiting": 24},
         }
+
+    def test_opening_series_reuses_session_and_spaces_trials(self):
+        client = object()
+        staging = Mock()
+        staging.staging_session.return_value = nullcontext(client)
+        with (patch.dict(sys.modules, staging=staging),
+              patch("run.staging_trial", side_effect=[10, 320, 630]) as trial,
+              patch("run.time.monotonic", side_effect=[135, 445]),
+              patch("run.time.sleep") as sleep):
+            run_staging("opening", "fresh", 42, repeat=3)
+        staging.staging_session.assert_called_once()
+        self.assertEqual([call.args[0] for call in trial.call_args_list], [client] * 3)
+        self.assertEqual([call.args[0] for call in sleep.call_args_list], [180, 180])
+
+    def test_opening_series_stops_after_failed_trial(self):
+        staging = Mock()
+        staging.staging_session.return_value = nullcontext(object())
+        with (patch.dict(sys.modules, staging=staging),
+              patch("run.staging_trial", side_effect=RuntimeError("cleanup failed")) as trial,
+              self.assertRaisesRegex(RuntimeError, "cleanup failed")):
+            run_staging("opening", "fresh", 42, repeat=3)
+        trial.assert_called_once()
+
+    def test_opening_requires_all_judges_but_waits_can_skip_acquisition(self):
+        self.report["requests"].update({"Organizer session": 15, "Dashboard": 15, "Judge status": 90,
+                                        "Acquire batch": 66})
+        self.report["last_status"] = {"judging": 66, "waiting": 24}
+        self.report["assignments"] = {"judging": 66}
+        validate_event("opening", self.report, self.dashboard, organizer_action="Organizer session")
+        for change in ({"failures": 1}, {"waiting_at_stop": 23}, {"last_status": {"judging": 66}}):
+            with self.assertRaises(RuntimeError):
+                validate_event("opening", self.report | change, self.dashboard, organizer_action="Organizer session")
+
+    def test_opening_only_uses_single_wave(self):
+        for name, rate in (("opening", "105"), ("expected", "10")):
+            command, _ = workload(name, "realistic", SCENARIOS[name].seconds, 42, "users", Path("."), "local")
+            self.assertEqual(command[command.index("-r") + 1], rate)
+        self.assertEqual(SCENARIOS["opening"].seconds, 120)
+
+    @patch("builtins.print")
+    def test_failed_opening_still_has_diagnostics(self, _):
+        with TemporaryDirectory() as tmp:
+            results = Path(tmp)
+            (results / "workflow.json").write_text(json.dumps(self.report | {"failures": 90, "assignments": {},
+                                                                            "waiting_at_stop": 0}))
+            (results / "requests.json").write_text(json.dumps({
+                "Judge login": {"requests": 90, "failures": 90, "p50": 30000, "p95": 30000},
+            }))
+            opening_summary(results)
+            summary = (results / "opening.md").read_text()
+            self.assertIn("Judge login | 90 | 90", summary)
+            self.assertIn("no samples", summary)
+            self.assertFalse((results / "validated.json").exists())
 
     def test_waiting_is_success_in_burst(self):
         validate_event("burst", self.report, self.dashboard)

@@ -32,6 +32,18 @@ class JudgeActions(unittest.TestCase):
         self.judge.batch = None
         self.judge.cooldown = 0
 
+    def test_opening_keeps_polling_without_visits(self):
+        batch = {"id": "one", "projects": [{"table": i} for i in range(5)]}
+        self.judge.request.return_value = {"status": "judging", "attempt": batch}
+        with patch.object(self.workload, "name", "opening"), patch.object(
+                self.workload, "monotonic", return_value=0) as now:
+            self.judge.acquire()
+            self.assertEqual(self.judge.wait_time(), 30)
+            now.return_value = 115
+            self.judge.step()
+            self.assertEqual(self.judge.request.call_count, 2)
+            self.assertEqual(self.judge.request.call_args.args[2], "Judge status")
+
     def test_poll_during_evaluation(self):
         with patch.object(self.workload, "monotonic", return_value=0):
             self.judge.batch = {"id": "one"}
