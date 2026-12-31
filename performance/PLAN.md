@@ -1,6 +1,6 @@
 # Judging performance plan
 
-**Next up** — Repeat the fresh 105-user Render Free run with adaptive judge polling. Keep organizer traffic unchanged and compare with the December 31 baseline.
+**Next up** — Compare shared dashboard polls and the joined judge read against the adaptive Render Free baseline.
 
 [Workload guide](README.md) · [Local results](../docs/performance.md) · [Staging checks](../docs/setup.md#verify-staging-performance-settings)
 
@@ -27,7 +27,8 @@
 - [ ] Check remaining bandwidth before increasing load.
 - [x] Attempt the [fresh 105-user baseline](../docs/performance.md#render-free-expected-load) on Render Free. One login timed out, latency exceeded targets and final reconciliation is unverified.
 - [x] Match the live judge polling intervals in Locust and retain the fixed five-second control.
-- [ ] Repeat fresh with adaptive judge polling and unchanged organizer traffic. Aim for at most 7,470 judge status reads, at least 88 acknowledged rankings, all sign-ins, zero failures, validated totals and cleanup. Check the latency and resource targets below.
+- [x] Repeat fresh with [adaptive polling](../docs/performance.md#adaptive-polling-on-render-free). Judge reads fell 69%, but two logins timed out and latency exceeded targets.
+- [ ] Repeat fresh with both read optimizations. Check dashboard rebuild frequency, active judge SQL count, all sign-ins, zero failures, validated totals, cleanup and the targets below.
 - [ ] After fresh passes, run 105 users for 30 minutes each at mid (132 prior batches) and late (237).
 - [ ] Compare latency, failures, bandwidth and available resource metrics with local results. Recommend an event-day configuration based on measured capacity.
 

@@ -39,8 +39,8 @@ revision was not recorded. The local comparison used the API directly.
 
 One judge login timed out after 30 seconds, leaving 89 judges. All 556
 visit saves and 88 submission requests succeeded. The runner stopped before
-final dashboard reconciliation. Cleanup was attempted by design but remains
-unconfirmed. The results directory contains no validation marker.
+final dashboard reconciliation. A later staging check found neither benchmark
+event remaining. The results directory contains no validation marker.
 
 Judge status (14,940) and dashboard (1,486) accounted for 88.9% of HTTP
 requests. This measures traffic share, not CPU share. The mean response time
@@ -71,6 +71,34 @@ overlap. Compare adaptive judge polling first with organizer traffic held
 constant. Use the [workload guide](../performance/README.md) to repeat
 the fixed-delay control and adaptive run.
 
+### Adaptive polling on Render Free
+
+Run `20261231-192102-9684b388` repeated the 30-minute fresh workload with
+adaptive judge polling on December 31. Judge reads fell from 14,940 to
+4,635. Dashboard reads rose from 1,486 to 2,658 with unchanged organizer
+delays. Clients wait after a response, so faster responses allow more polls.
+Total requests fell from 18,470 to 9,707. Overall p95 fell from 11 to 7.5 s.
+
+| Request | Fixed p95 | Adaptive p95 |
+| --- | ---: | ---: |
+| Judge status | 8,800 ms | 3,900 ms |
+| Acquire batch | 19,000 ms | 17,000 ms |
+| Autosave notes | 9,500 ms | 5,800 ms |
+| Save visit | 9,800 ms | 8,800 ms |
+| Submit ranking | 13,000 ms | 10,000 ms |
+| Dashboard | 15,000 ms | 7,900 ms |
+
+Two judge logins timed out. All 88 ranking requests were acknowledged,
+but final reconciliation was skipped again. The 977 API timing records
+from 19:47:23 to 19:50:27 UTC show 0.15 CPU cores consumed and 17% of
+summed request time in checkout. The 209 dashboards took a median 6.30 s
+in the API. This sample also contains roster traffic outside the workload.
+
+Compare the next combined run against this adaptive baseline. Count
+dashboard rebuilds per dashboard request and SQL statements per active
+judge read separately. A single combined run measures their joint effect
+on client latency. It cannot isolate each change's contribution.
+
 ## Adaptive polling opening check
 
 Two 90-second local API runs used 90 judges, 15 mixed organizers, 331
@@ -92,6 +120,26 @@ changed and overall p95 increased. These short runs ended before the first
 visit confirmation and cannot establish sustained latency or Render capacity.
 Repeat with `python3 performance/run.py expected --duration 90 --polling adaptive`
 and `--polling fixed` for the control.
+
+### Combined dashboard and judge read check
+
+Run `20261231-195718-31f0605b` repeated the local adaptive opening check
+with both read optimizations. All 903 requests succeeded. The final dashboard
+confirmed 66 active batches and 24 waiting judges. Counts use the validated
+90-second windows, excluding the final dashboard check.
+
+| Metric | Adaptive only | Both read optimizations |
+| --- | ---: | ---: |
+| Dashboard builds / reads | 246 / 246 | 50 / 247 |
+| Dashboard SQL statements including authorization | 1,722 | 744 |
+| SQL statements per active judge read (132 per run) | 4 | 2 |
+| Judge status p95 | 29 ms | 31 ms |
+| Dashboard p95 | 66 ms | 62 ms |
+| Overall p95 | 76 ms | 73 ms |
+
+The new run reused 197 snapshots. Local latency changed little. Frequent
+writes later in judging can invalidate snapshots more often. The hosted
+30-minute run still needs to cover those writes and the login burst.
 
 ## Render staging smoke test
 

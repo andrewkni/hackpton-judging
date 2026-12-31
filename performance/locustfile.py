@@ -196,7 +196,8 @@ class OrganizerUser(EventUser):
         if self.role == "portal" and self.tick % 16 >= 8:
             self.request("GET", f"{live}/judges/{self.judge}/portal", "Judge portal")
             return
-        dashboard = self.request("GET", live + "/dashboard", "Dashboard")
+        path = "/dashboard" if self.tick == 1 else "/dashboard?poll=true"
+        dashboard = self.request("GET", live + path, "Dashboard")
         if dashboard["event_status"] != "live" or len(dashboard["teams"]) != 331:
             raise RuntimeError("Unexpected dashboard")
         if self.role == "portal":

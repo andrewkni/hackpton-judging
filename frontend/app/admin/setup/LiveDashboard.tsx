@@ -117,18 +117,20 @@ export default function LiveDashboard({
     if (pending) return;
     let active = true;
     let loading = false;
+    let poll = false;
     async function load() {
       if (loading) return;
       loading = true;
       try {
         const [result, entries] = await Promise.all([
-          api<Dashboard>(path + "/dashboard"),
+          api<Dashboard>(path + (poll ? "/dashboard?poll=true" : "/dashboard")),
           tab === "log" ? api<BatchEntry[]>(path + "/batch-log") : undefined,
         ]);
         if (!active) return;
         const now = Date.now();
         setOffset(Date.parse(result.server_time) - now);
         setClock(now);
+        poll = true;
         setDashboard(result);
         if (entries) setLog(entries);
         if (result.event_status !== eventStatus) {

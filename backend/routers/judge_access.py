@@ -43,14 +43,19 @@ def secure_transport(request: Request):
 
 
 def judge_session(session: Session, request: Request, event_id: UUID, now: datetime) -> Judge | None:
+    query = judge_session_query(request, event_id, now)
+    return session.scalar(query) if query is not None else None
+
+
+def judge_session_query(request: Request, event_id: UUID, now: datetime):
     check_app_origin(request)
     token = request.cookies.get(JUDGE_COOKIE)
     if not token:
         return None
-    return session.scalar(select(Judge).where(
+    return select(Judge).where(
         Judge.event_id == event_id, Judge.session_digest == token_digest(token),
         Judge.session_expires_at > now, Judge.checked_in,
-    ))
+    )
 
 
 def revoke_judge_session(judge: Judge):
