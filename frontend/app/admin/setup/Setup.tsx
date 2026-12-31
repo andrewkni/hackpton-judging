@@ -285,11 +285,6 @@ export default function Setup({ pathname }: { pathname: string }) {
               </select>
               {current && <ExportSpreadsheet key={current.id} eventId={current.id} disabled={!selected} />}
               <button onClick={() => open("event")}>+ New event</button>
-              {loading && current && (
-                <span role="status" className="self-center text-sm text-slate-500">
-                  Loading event…
-                </span>
-              )}
             </div>
           )}
         </div>
@@ -343,7 +338,7 @@ export default function Setup({ pathname }: { pathname: string }) {
             )}
           </aside>
           <div
-            key={step.path}
+            key={`${step.path}:${selected}`}
             aria-busy={loading}
             className={`setup-content min-w-0 transition-opacity duration-150 ${loading && current ? "pointer-events-none opacity-60" : "opacity-100"}`}
           >
