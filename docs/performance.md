@@ -7,12 +7,91 @@ and result files. Local checks use one FastAPI worker and PostgreSQL 17.
 The native selector is the default. Locust runs on the same machine. The frontend target includes the Next.js proxy. Browser rendering and hosted
 network latency are outside the local measurements.
 
+- [Render Free expected load](#render-free-expected-load)
+- [Adaptive polling opening check](#adaptive-polling-opening-check)
 - [Render staging smoke test](#render-staging-smoke-test)
 - [Opening assignment timings](#opening-assignment-timings)
 - [Expected load across three starting states](#expected-load-across-three-starting-states)
 - [Dashboard polling comparison](#dashboard-polling-comparison)
 - [Python versus C++ under load](#python-versus-c-under-load)
 - [Batch selection in isolation](#python-versus-c-batch-selection)
+
+## Render Free expected load
+
+**The fresh run missed every latency target and did not pass validation.**
+On December 31, 2026, run `20261231-181805-d91f9533` exercised the Render
+Free frontend, API and PostgreSQL for 30 minutes. It used 331 projects,
+90 judges, 15 mixed organizer clients sharing an owner session, seed 42,
+realistic visits and a fixed five-second judge polling delay. The deployed
+revision was not recorded. The local comparison used the API directly.
+
+| Fresh event | Local | Render Free |
+| --- | ---: | ---: |
+| Requests | 40,472 | 18,470 |
+| HTTP failures | 0 | 1 |
+| Acknowledged rankings | 90 | 88 |
+| Judge status p95 | 43 ms | 8,800 ms |
+| Acquire batch p95 | 52 ms | 19,000 ms |
+| Autosave notes p95 | 32 ms | 9,500 ms |
+| Save visit p95 | 32 ms | 9,800 ms |
+| Submit ranking p95 | 41 ms | 13,000 ms |
+| Dashboard p95 | 78 ms | 15,000 ms |
+
+One judge login timed out after 30 seconds, leaving 89 judges. All 556
+visit saves and 88 submission requests succeeded. The runner stopped before
+final dashboard reconciliation. Cleanup was attempted by design but remains
+unconfirmed. The results directory contains no validation marker.
+
+Judge status (14,940) and dashboard (1,486) accounted for 88.9% of HTTP
+requests. This measures traffic share, not CPU share. The mean response time
+was 7.07 s in the first five minutes and 6.32 s in the last five. Slow
+responses also delay subsequent polls, reducing the total request count.
+
+### API timing sample
+
+The supplied 2,000 completed requests from 18:44:26 to 18:47:52 UTC were
+all HTTP 200. This late sample excludes the opening and login failure.
+The single worker consumed 30.92 CPU seconds over 206.30 seconds, about
+0.15 cores, consistent with the observed API utilization ceiling. Its
+lifetime peak RSS was 245 MiB throughout. Neither establishes a CPU quota
+or current memory use.
+
+| Endpoint | Count | Median API | Median pool checkout | Median SQL cursor time |
+| --- | ---: | ---: | ---: | ---: |
+| Judge status | 1,623 | 5,703 ms | 2,204 ms | 590 ms |
+| Dashboard | 159 | 11,803 ms | 4,393 ms | 2,700 ms |
+| Save | 131 | 6,102 ms | 2,295 ms | 902 ms |
+| Acquire batch | 36 | 7,405 ms | 2,304 ms | 1,560 ms |
+| Submit ranking | 8 | 7,249 ms | 2,858 ms | 1,598 ms |
+
+Summed checkout time was 41% of summed API duration. Checkout includes
+connection checks and scheduling delays, so this does not isolate pool
+contention. Native selection took a median 1.7 ms when invoked. Timings
+overlap. Compare adaptive judge polling first with organizer traffic held
+constant. Use the [workload guide](../performance/README.md) to repeat
+the fixed-delay control and adaptive run.
+
+## Adaptive polling opening check
+
+Two 90-second local API runs used 90 judges, 15 mixed organizers, 331
+projects, seed 42 and realistic visit times. Both validated 66 active batches,
+24 waiting judges and zero HTTP failures. Adaptive ran first on December 31
+with local changes to `9e005778afec`. Browser tests ran concurrently.
+
+| Opening metric | Fixed 5 s | Adaptive |
+| --- | ---: | ---: |
+| Run | `20261231-190524-b62e0b17` | `20261231-190339-3efc1995` |
+| Judge status requests | 1,569 | 410 |
+| Dashboard requests | 246 | 246 |
+| Total requests | 2,061 | 901 |
+| Judge status p95 | 30 ms | 29 ms |
+| All requests p95 | 59 ms | 76 ms |
+
+Judge status traffic fell 74% and total requests fell 56%. The request mix
+changed and overall p95 increased. These short runs ended before the first
+visit confirmation and cannot establish sustained latency or Render capacity.
+Repeat with `python3 performance/run.py expected --duration 90 --polling adaptive`
+and `--polling fixed` for the control.
 
 ## Render staging smoke test
 

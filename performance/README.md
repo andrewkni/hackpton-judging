@@ -42,7 +42,7 @@ Setup and validation are outside the timed window.
 Find HTTP latency, request counts and body sizes in
 `performance/results/<run-id>/report.md`. Use the timestamps in
 `validated.json` to correlate requests with service logs and available metrics.
-Render Free does not expose CPU and memory charts in this workspace.
+Capture API utilization for the run window where charts are available.
 Record the deployed revision separately. Run stress and endurance locally.
 
 ### API timing logs on staging
@@ -274,8 +274,20 @@ Smoke and burst have fixed timing.
 
 ## How the simulation works
 
-Judges poll every five seconds, including during evaluations. Each visit
-includes one notes edit halfway through, saved after a 700 ms debounce,
+Live judge workloads default to `--polling adaptive`. After a response,
+judges wait 30 seconds while evaluating, closed or finished and 10 seconds
+otherwise, including when paused mid-batch. Writes return an updated view
+and reset the timer. The next visit or notes deadline can fire sooner.
+Organizer timing, smoke and synchronized burst behavior are unchanged.
+
+For the December 31 control use
+`python3 performance/run.py expected --target render --state fresh --polling fixed`.
+This reproduces five-second status polling independent of saves. Compare
+with the same command using `--polling adaptive` on the same deployment.
+Check `config.json` for the polling policy. Locust drives HTTP directly,
+so verify the live browser behavior separately with Playwright.
+
+Each visit includes one notes edit halfway through, saved after a 700 ms debounce,
 then a separate visit confirmation. Saves use the last acknowledged version.
 After five visits the judge ranks three projects, submits, and immediately
 prefetches eligible work. The next evaluation waits for the ten-second cooldown.

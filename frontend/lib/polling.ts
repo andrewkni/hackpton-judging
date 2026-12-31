@@ -1,11 +1,13 @@
 export function pollWhileVisible(
   task: () => void | Promise<void>,
-  delay: number,
+  delay: number | (() => number),
   { immediate = true } = {},
 ): () => void {
   let stopped = false;
   let running = false;
   let timer: number | undefined;
+
+  const nextDelay = () => (typeof delay === "function" ? delay() : delay);
 
   const clearTimer = () => {
     if (timer !== undefined) window.clearTimeout(timer);
@@ -20,7 +22,7 @@ export function pollWhileVisible(
     } finally {
       running = false;
       if (!stopped && document.visibilityState === "visible") {
-        timer = window.setTimeout(run, delay);
+        timer = window.setTimeout(run, nextDelay());
       }
     }
   };
@@ -32,7 +34,7 @@ export function pollWhileVisible(
 
   document.addEventListener("visibilitychange", onVisibilityChange);
   if (immediate) void run();
-  else if (document.visibilityState === "visible") timer = window.setTimeout(run, delay);
+  else if (document.visibilityState === "visible") timer = window.setTimeout(run, nextDelay());
   return () => {
     stopped = true;
     clearTimer();

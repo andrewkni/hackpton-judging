@@ -1,6 +1,6 @@
 # Judging performance plan
 
-**Next up** — Repeat simultaneous starts on the intended event-day compute and database. Compare lock duration and database-side timings before changing the locking strategy.
+**Next up** — Repeat the fresh 105-user Render Free run with adaptive judge polling. Keep organizer traffic unchanged and compare with the December 31 baseline.
 
 [Workload guide](README.md) · [Local results](../docs/performance.md) · [Staging checks](../docs/setup.md#verify-staging-performance-settings)
 
@@ -25,10 +25,13 @@
 - [x] [Compare 12 opening assignments](../docs/performance.md#opening-assignment-timings) across three runs. Team summary and reservation writes reached 62% and 27% of median lock duration.
 - [x] [Compare simultaneous and staggered starts](../docs/performance.md#simultaneous-and-staggered-starts). Median lock query time fell from 443 to 1.85 ms with five-second spacing.
 - [ ] Check remaining bandwidth before increasing load.
-- [ ] Run 105 users for 30 minutes per starting state — fresh (0 prior batches), mid (132) and late (237).
+- [x] Attempt the [fresh 105-user baseline](../docs/performance.md#render-free-expected-load) on Render Free. One login timed out, latency exceeded targets and final reconciliation is unverified.
+- [x] Match the live judge polling intervals in Locust and retain the fixed five-second control.
+- [ ] Repeat fresh with adaptive judge polling and unchanged organizer traffic. Aim for at most 7,470 judge status reads, at least 88 acknowledged rankings, all sign-ins, zero failures, validated totals and cleanup. Check the latency and resource targets below.
+- [ ] After fresh passes, run 105 users for 30 minutes each at mid (132 prior batches) and late (237).
 - [ ] Compare latency, failures, bandwidth and available resource metrics with local results. Recommend an event-day configuration based on measured capacity.
 
-Revisit dashboard eligibility, shared snapshots, polling or database tuning only if staging measurements show a bottleneck.
+If fresh still misses targets, measure shared dashboard snapshots, lighter status queries and pool checkout delays before considering SSE or additional compute.
 
 ## Phase 5 — Local capacity and reliability · After staging
 
