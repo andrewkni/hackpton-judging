@@ -1,19 +1,21 @@
 """Use real commits and separate connections for simultaneous requests."""
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import create_engine, func, select
+from sqlalchemy import create_engine, event, func, select
 from sqlalchemy.orm import Session
 from sqlalchemy.schema import CreateSchema, DropSchema
 
 from database import engine, get_session
 from main import app
 from models import Base
+from models.judge import Judge, JudgeLoginLimit
 from models.live import LiveBatch, LiveVisit
 from routers import live as live_routes
 from test_live import add_tables, check_in, tables
+from test_practice import browser
 
 
 @pytest.fixture(autouse=True)
@@ -198,3 +200,42 @@ def test_concurrent_draft_writes_check_version_under_batch_lock(live, rehearsal)
     assert winner["organizer_entered"] == (winner["notes"] == "organizer")
     assert alice.get(base + "/judge").json()["attempt"] == winner
     assert rehearsal.owner.get(proxy + "/portal").json()["attempt"] == winner
+
+
+def test_same_ip_can_sign_in_different_judges_concurrently(rehearsal, isolate_requests):
+    r = rehearsal
+    second, _ = check_in(r, "Second")
+    codes = [r.issue(judge).json()["code"] for judge in (r.alice, second)]
+    locks = []
+    both_locked = Barrier(2, timeout=5)
+
+    def after_lock(conn, cursor, statement, *args):
+        if "FROM judges" in statement and "FOR UPDATE" in statement:
+            locks.append(conn)
+            both_locked.wait()
+
+    event.listen(isolate_requests, "after_cursor_execute", after_lock)
+    try:
+        responses = race(*(lambda c=code: r.redeem(browser(), c) for code in codes))
+    finally:
+        event.remove(isolate_requests, "after_cursor_execute", after_lock)
+    assert all(response.is_success for response in responses)
+    assert len(locks) == 2
+    with Session(isolate_requests) as session:
+        assert session.scalar(select(JudgeLoginLimit.count)) == 3  # Includes check_in.
+
+
+def test_legacy_code_is_still_single_use_under_concurrency(rehearsal, isolate_requests):
+    r = rehearsal
+    code = r.issue(r.alice).json()["code"]
+    with Session(isolate_requests) as session, session.begin():
+        session.get(Judge, UUID(r.alice)).encrypted_code = None
+    responses = race(lambda: r.redeem(browser(), code), lambda: r.redeem(browser(), code))
+    assert sorted(response.status_code for response in responses) == [200, 401]
+
+
+def test_concurrent_attempts_preserve_shared_ip_limit(rehearsal, monkeypatch):
+    monkeypatch.setattr("routers.judge_access.MAX_ATTEMPTS", 2)
+    r = rehearsal
+    responses = race(*(lambda: r.redeem(browser(), "invalid") for _ in range(3)))
+    assert sorted(response.status_code for response in responses) == [401, 401, 429]

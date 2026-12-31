@@ -45,6 +45,45 @@ Find HTTP latency, request counts and body sizes in
 Capture API utilization for the run window where charts are available.
 Record the deployed revision separately. Run stress and endurance locally.
 
+### Two-minute opening check
+
+From the repository root on macOS, run:
+
+```sh
+caffeinate -i python3 performance/run.py opening --target render
+```
+
+Omit `caffeinate -i` on other platforms. Omit `--target render` to test the
+local API with Docker. Setup, draining pending requests and cleanup are
+outside the 120-second load window. Keep the laptop open. On staging, leave
+five minutes between login waves to avoid the shared IP sign-in limit.
+
+To check consistency after deploying the API, run three trials with one
+organizer sign-in. Allow about 13 minutes. Each trial creates a fresh event,
+saves a separate report and removes its own event. Login waves are spaced
+at least 305 seconds apart. A validation, HTTP or cleanup error stops the
+series. Latency misses are reported separately so you can compare all trials.
+
+```sh
+caffeinate -i python3 performance/run.py opening --target render --repeat 3
+```
+
+Locust launches 90 judges and 15 organizers in one wave. Its high spawn-rate
+warning is expected. The full expected workload ramps at 10 users per second.
+Each judge signs in, checks status and requests work as soon as eligible.
+There is no login barrier. Judges continue adaptive status polling without
+autosaves, visits or rankings. Organizers run the usual mixed workload.
+The separate local `burst` test synchronizes assignments after login.
+
+Read `performance/results/<run-id>/opening.md` even if HTTP failures prevent
+validation. Compare the judge login and batch request rows separately. The
+dispatch spread measures client login start times. Batch latency includes
+waiting responses. A judge who sees no available work can wait without a POST.
+Look for 90 successful judge logins, 15 organizer checks, zero failures,
+66 active batches and 24 waiting judges. Check the batch p95 target of
+under five seconds separately from correctness. Only proceed to the full
+rehearsal after both checks pass.
+
 ### API timing logs on staging
 
 Deploy the staging API with the updated [Blueprint](../render.yaml).
@@ -58,6 +97,14 @@ Each record includes a handler name, HTTP status and Unix completion time
 Health probes and root requests are excluded. Compare Locust latency with
 `request_ms` (backend elapsed time) and `response_start_ms` (until the API
 starts its response). The API timer excludes the frontend and network trip.
+
+For judge logins compare `login_limit_ms` (attempt accounting through commit),
+`login_event_ms` (event lookup with a shared lock) and `login_judge_ms`
+(judge lookup with an exclusive row lock). The first two stages can each
+include connection checkout. These durations do not isolate lock waits.
+For new assignments compare `team_summary_ms`, `history_query_sql_ms`,
+`lock_held_ms` and `sql_count`. A zero history query time is expected when
+the eligible teams have never been assigned.
 
 Look for `checkout_ms` (including pool pre-ping), `sql_ms`, `sql_count`,
 `lock_query_ms`, `lock_held_ms`, `rebuild_ms`, `eligibility_ms` and
