@@ -75,6 +75,8 @@ def publish(paths, destination):
         cfg = json.loads(group)
         lines += ["## {scenario} · {target} · {state} · {profile} · {seconds}s".format(**cfg), "",
                   f"Runs {', '.join(path.name for path, _ in runs)}", ""]
+        if cfg.get("polling") in ("adaptive", "fixed"):
+            lines += [f"Judge polling — {cfg['polling']}", ""]
         if cfg["target"] == "render":
             lines += [f"{cfg['origin']} · seed {cfg['seed']} · shared organizer session",
                       "Check billed bandwidth in Render. CPU and memory charts may require paid compute.", ""]

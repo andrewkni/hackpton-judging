@@ -13,3 +13,9 @@ export const judgeStatus: Record<string, string> = {
   waiting: "Waiting for teams",
   insufficient_teams: "Not enough eligible teams",
 };
+
+export function judgePollDelay(view?: { status: string; paused: boolean }) {
+  if (!view || view.paused) return 10_000;
+  // Closed events can reopen and completed judges can be reassigned.
+  return ["judging", "closed", "building_complete", "workload_limit"].includes(view.status) ? 30_000 : 10_000;
+}

@@ -18,11 +18,15 @@ from servers import API, PROXY, ROOT, BACKEND, FRONTEND, LOCUST, PYTHON, build_f
 from report import publish
 
 
-def workload(name, profile, seconds, seed, manifest, results, origin):
+def polling_policy(name, polling):
+    return {"smoke": "smoke", "burst": "none"}.get(name, polling)
+
+
+def workload(name, profile, seconds, seed, manifest, results, origin, polling="adaptive"):
     script = "smoke.py" if name == "smoke" else "locustfile.py"
     report = results / "workflow.json"
     load_env = dict(os.environ, PERF_MANIFEST=str(manifest), PERF_PROFILE=profile,
-                    PERF_SCENARIO=name, PERF_SEED=str(seed), PERF_REPORT=str(report))
+                    PERF_SCENARIO=name, PERF_POLLING=polling, PERF_SEED=str(seed), PERF_REPORT=str(report))
     command = [LOCUST, "-m", "locust", "-f", script, "--headless",
                "--host", origin, "-u", str(SCENARIOS[name].users), "-r", "10",
                "-t", f"{seconds}s", "--stop-timeout", "35", "--only-summary",
@@ -30,7 +34,8 @@ def workload(name, profile, seconds, seed, manifest, results, origin):
     return command, load_env
 
 
-def run(tmp, name, profile, seconds, seed, state="fresh", frontend=None, suite=None, selector="native"):
+def run(tmp, name, profile, seconds, seed, state="fresh", frontend=None, suite=None, selector="native",
+        polling="adaptive"):
     import psycopg
     from cryptography.fernet import Fernet
 
@@ -43,7 +48,7 @@ def run(tmp, name, profile, seconds, seed, state="fresh", frontend=None, suite=N
         def git(*args):
             return subprocess.check_output(["git", *args], cwd=ROOT, text=True).strip()
 
-        config = dict(scenario=name, profile=profile, seconds=seconds, seed=seed,
+        config = dict(scenario=name, polling=polling_policy(name, polling), profile=profile, seconds=seconds, seed=seed,
                       judges=scenario.judges, organizers=scenario.organizers, state=state,
                       initial_batches=STATES[state], target="frontend" if frontend else "backend",
                       commit=git("rev-parse", "HEAD"), dirty=bool(git("status", "--porcelain")),
@@ -86,7 +91,7 @@ def run(tmp, name, profile, seconds, seed, state="fresh", frontend=None, suite=N
                 manifest.write_text(json.dumps(users))
             print(f"Running {name} ({profile}, {selector}). Results in {results}", flush=True)
             report = results / "workflow.json"
-            command, load_env = workload(name, profile, seconds, seed, manifest, results, env["APP_ORIGIN"])
+            command, load_env = workload(name, profile, seconds, seed, manifest, results, env["APP_ORIGIN"], polling)
             with psycopg.connect(url, autocommit=True) as db:
                 db.execute("SELECT pg_stat_statements_reset()")
                 start = time.time()
@@ -207,7 +212,7 @@ def baseline(tmp, seed):
         publish(completed, destination)
 
 
-def run_staging(name, state, seed, opening=None):
+def run_staging(name, state, seed, opening=None, polling="adaptive"):
     from staging import ORIGIN, rehearsal, staging_session, verify_rankings
 
     scenario = SCENARIOS[name]
@@ -216,7 +221,7 @@ def run_staging(name, state, seed, opening=None):
     results = ROOT / "results" / run_id
     config = dict(target="render", origin=ORIGIN, scenario=name, state=state, seed=seed,
                   judges=scenario.judges, organizers=scenario.organizers, seconds=scenario.seconds,
-                  profile=profile, initial_batches=STATES[state])
+                  profile=profile, initial_batches=STATES[state], polling=polling_policy(name, polling))
     with staging_session() as client, rehearsal(client, "Benchmark " + run_id, STATES[state]) as data:
         if opening:
             config["opening"] = data["opening"] = opening
@@ -225,7 +230,7 @@ def run_staging(name, state, seed, opening=None):
         with tempfile.TemporaryDirectory() as directory:
             manifest = Path(directory) / "users.json"
             manifest.write_text(json.dumps(data))
-            command, env = workload(name, profile, scenario.seconds, seed, manifest, results, ORIGIN)
+            command, env = workload(name, profile, scenario.seconds, seed, manifest, results, ORIGIN, polling)
             print(f"Running {name} on staging. Results in {results}", flush=True)
             start = time.time()
             with process(command, cwd=ROOT, env=env) as load:
@@ -252,6 +257,7 @@ def run_staging(name, state, seed, opening=None):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("scenario", choices=[*SCENARIOS, "check", "baseline"])
+    parser.add_argument("--polling", choices=["adaptive", "fixed"], help="Judge status timing (fixed uses 5s)")
     parser.add_argument("--profile", choices=["accelerated", "realistic"])
     parser.add_argument("--duration", type=int, help="override workload duration in seconds")
     parser.add_argument("--seed", type=int, default=42)
@@ -261,6 +267,9 @@ def main():
     parser.add_argument("--opening", choices=["together", "staggered"],
                         help="After four Render smoke logins, request batches together or five seconds apart")
     args = parser.parse_args()
+    if args.polling and args.scenario in ("smoke", "burst", "check", "baseline"):
+        parser.error("--polling requires an individual workload with judge polling")
+    polling = args.polling or "adaptive"
     if args.opening and (args.target != "render" or args.scenario != "smoke"):
         parser.error("--opening requires smoke --target render")
     if args.target == "render" and (
@@ -285,7 +294,7 @@ def main():
         subprocess.run([PYTHON, "-m", "venv", ROOT / ".venv"], check=True)
     subprocess.run([LOCUST, "-m", "pip", "install", "-q", "-r", ROOT / "requirements.txt"], check=True)
     if args.target == "render":
-        run_staging(args.scenario, args.state, args.seed, args.opening)
+        run_staging(args.scenario, args.state, args.seed, args.opening, polling)
         return
     with tempfile.TemporaryDirectory(dir=ROOT / "results") as directory:
         tmp = Path(directory)
@@ -300,7 +309,7 @@ def main():
             profile = args.profile or ("accelerated" if args.scenario == "smoke" else "realistic")
             seconds = args.duration or SCENARIOS[args.scenario].seconds
             path = run(tmp, args.scenario, profile, seconds, args.seed, args.state, frontend,
-                       selector=args.selector)
+                       selector=args.selector, polling=polling)
             publish([path], path / "report.md")
     print("Benchmark validation passed.")
 

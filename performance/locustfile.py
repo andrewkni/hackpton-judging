@@ -16,6 +16,7 @@ from users import EventUser, data, live
 name = os.environ["PERF_SCENARIO"]
 scenario = SCENARIOS[name]
 accelerated = os.environ["PERF_PROFILE"] == "accelerated"
+fixed_polling = os.environ.get("PERF_POLLING", "adaptive") == "fixed"
 seed = int(os.environ["PERF_SEED"])
 judge_ids = iter(range(scenario.judges))
 organizer_ids = iter(range(scenario.organizers))
@@ -69,11 +70,19 @@ class JudgeUser(EventUser):
             self.acquire()
         else:
             self.refresh()
-        self.poll_at = monotonic() + 5
+
+    def schedule_poll(self, view, *, mutation=False):
+        # The historical control only reset the deadline after a status GET.
+        if fixed_polling and mutation:
+            return
+        slow = view.get("status") in ("judging", "closed", "building_complete", "workload_limit")
+        delay = 30 if slow and not view.get("paused") else 10
+        self.poll_at = monotonic() + (5 if fixed_polling else delay)
 
     def acquire(self):
         view = self.request("POST", self.path + "/batch", "Acquire batch", {})
         last_status[self.index] = view["status"]
+        self.schedule_poll(view, mutation=True)
         assignments[view["status"]] += 1
         self.batch = view["attempt"]
         if self.batch:
@@ -96,10 +105,13 @@ class JudgeUser(EventUser):
                 self.plan_visit()
         elif view["status"] == "ready" and monotonic() >= self.cooldown:
             self.acquire()
+            if not fixed_polling:
+                return  # Use the new assignment’s deadline.
         elif view["status"] in ("waiting", "awaiting_submissions", "insufficient_teams"):
             waiting.setdefault(self.index, monotonic())
         elif view["status"] in ("workload_limit", "building_complete", "closed"):
             waiting.pop(self.index, None)
+        self.schedule_poll(view)
 
     def plan_visit(self):
         start = max(monotonic(), self.cooldown)
@@ -119,7 +131,9 @@ class JudgeUser(EventUser):
         else:
             progress["outcomes"][position] = "evaluated"
         label = "Autosave notes" if notes_only else "Save visit"
-        updated = self.request("PATCH", path, label, progress)["attempt"]
+        view = self.request("PATCH", path, label, progress)
+        self.schedule_poll(view, mutation=True)
+        updated = view["attempt"]
         if (updated["version"] != batch["version"] + 1 or updated["notes"] != progress["notes"]
                 or updated["outcomes"] != progress["outcomes"]):
             raise RuntimeError("Saved progress differs from request")
@@ -133,6 +147,7 @@ class JudgeUser(EventUser):
         view = self.request("POST", path + "/submit", "Submit ranking", progress)
         if view["last_batch_state"] != "submitted" or batch["id"] in submitted:
             raise RuntimeError("Unexpected submission result")
+        self.schedule_poll(view, mutation=True)
         submitted.add(batch["id"])
         last_status[self.index] = view["status"]
         self.batch = None
@@ -154,7 +169,6 @@ class JudgeUser(EventUser):
             return
         if monotonic() >= self.poll_at:
             self.refresh()
-            self.poll_at = monotonic() + 5
         if self.batch and monotonic() >= self.notes_at:
             self.save(True)
         elif self.batch and monotonic() >= self.visit_at:

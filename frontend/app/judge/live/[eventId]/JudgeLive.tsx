@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { api, ApiError, request } from "../../../../lib/api";
 import BatchForm, { UnsavedNotes, type Attempt, type Progress } from "../../BatchForm";
 import JudgeWorkspace from "../../JudgeWorkspace";
-import { judgeStatus } from "../../live-status";
+import { judgePollDelay, judgeStatus } from "../../live-status";
 import { pollWhileVisible } from "../../../../lib/polling";
 
 type Batch = Attempt & { id: string; notes: string };
@@ -73,15 +73,13 @@ export default function JudgeLive({ eventId }: { eventId: string }) {
   useEffect(() => {
     if (busy || signedOut) return;
     let active = true;
-    let inFlight = false;
+    let refreshFailed = false;
     async function refresh() {
-      if (inFlight) return;
-      inFlight = true;
       try {
         const updated = await api<View>(base);
         if (!active) return;
         const draft = viewRef.current?.attempt;
-        if (editingNotes && draft && draft.id === updated.attempt?.id) {
+        if (latestNotes.current !== undefined && draft && draft.id === updated.attempt?.id) {
           // Show the cutoff immediately, keeping the original draft version.
           updated.attempt = draft;
         }
@@ -95,22 +93,25 @@ export default function JudgeLive({ eventId }: { eventId: string }) {
         }
         receiveView(updated, true);
         if (["waiting", "awaiting_submissions", "insufficient_teams"].includes(updated.status)) setRequested(true);
+        refreshFailed = false;
         setLoadError("");
       } catch (error) {
         if (active) {
+          refreshFailed = true;
           if (error instanceof ApiError && error.status === 401) setSignedOut(true);
           else setLoadError((error as Error).message);
         }
-      } finally {
-        inFlight = false;
       }
     }
-    const stopPolling = pollWhileVisible(refresh, 5000);
+    // Mutations already return a fresh view. Resume the timer without a duplicate GET.
+    const stopPolling = pollWhileVisible(refresh, () => (refreshFailed ? 10_000 : judgePollDelay(viewRef.current)), {
+      immediate: !hasLoadedView.current,
+    });
     return () => {
       active = false;
       stopPolling();
     };
-  }, [base, busy, editingNotes, eventId, receiveView, router, signedOut]);
+  }, [base, busy, eventId, receiveView, router, signedOut]);
 
   useEffect(() => {
     if (!newBatchNotice || submitPhase) return;

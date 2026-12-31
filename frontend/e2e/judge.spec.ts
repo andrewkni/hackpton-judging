@@ -127,3 +127,53 @@ test("live visits and notes survive reload and the organizer sees one submitted 
   await expect(log).toContainText("Submitted");
   await expect(log).toContainText("Live demo worked offline");
 });
+
+test("active polling recovers from an error, detects pause, closure and reopening", async ({ page, organizer }) => {
+  await openSignIn(page, organizer);
+  await checkIn(organizer);
+  await startLive(organizer);
+  await page.clock.install();
+  await page.getByRole("button", { name: "Open judge portal" }).click();
+  await page.getByRole("button", { name: "Get a batch" }).click();
+  await expect(page.getByLabel("Notes (optional)")).toBeVisible();
+
+  let polls = 0;
+  await page.route("**/live/judge", async (route) => {
+    polls++;
+    if (polls === 1) return route.fulfill({ status: 503, json: { detail: "Temporary failure" } });
+    const response = await route.fetch();
+    const view = await response.json();
+    await route.fulfill({ json: { ...view, paused: polls === 2, status: polls === 3 ? "closed" : "judging" } });
+  });
+  await page.clock.fastForward(20_000);
+  expect(polls).toBe(0);
+  await page.clock.fastForward(10_000);
+  await expect(page.getByText("Temporary failure")).toBeVisible();
+  await page.clock.fastForward(10_000);
+  await expect(page.getByText(/paused by an organizer/)).toBeVisible();
+  await page.clock.fastForward(10_000);
+  await expect(page.getByText(/closed general judging/)).toBeVisible();
+  await page.clock.fastForward(30_000);
+  await expect(page.getByLabel("Notes (optional)")).toBeVisible();
+  expect(polls).toBe(4);
+});
+
+test("a stale autosave after abandonment recovers the draft before the next poll", async ({ page, organizer }) => {
+  await openSignIn(page, organizer);
+  await checkIn(organizer);
+  await startLive(organizer);
+  await page.getByRole("button", { name: "Open judge portal" }).click();
+  await page.getByRole("button", { name: "Get a batch" }).click();
+  const notes = page.getByLabel("Notes (optional)");
+  await expect(notes).toBeVisible();
+  await organizer.getByRole("button", { name: "Judges", exact: true }).click();
+  const abandon = organizer.getByRole("button", { name: "Abandon batch for Alex Judge" });
+  await expect(abandon).toBeVisible(sync);
+  organizer.once("dialog", (dialog) => dialog.accept());
+  const response = organizer.waitForResponse("**/abandon");
+  await abandon.click();
+  expect((await response).ok()).toBeTruthy();
+  await notes.fill("Keep this draft");
+  await expect(page.getByLabel("Unsaved notes")).toHaveValue("Keep this draft");
+  await expect(page.getByText(/previous batch was abandoned/)).toBeVisible();
+});
