@@ -126,10 +126,14 @@ export default function Events() {
               {list.map((event) => (
                 <div
                   key={event.id}
+                  role="group"
+                  aria-labelledby={`event-name-${event.id}`}
                   className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 px-5 py-3"
                 >
                   <div className="min-w-0 wrap-anywhere">
-                    <h3 className="font-bold">{event.name}</h3>
+                    <h3 id={`event-name-${event.id}`} className="font-bold">
+                      {event.name}
+                    </h3>
                     <p className="mt-1">
                       <span
                         className={
