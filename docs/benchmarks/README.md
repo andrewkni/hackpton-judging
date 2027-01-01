@@ -1,6 +1,6 @@
 # Benchmark history
 
-[Current results](../performance.md) · [Plan](../../performance/PLAN.md) · [Workload guide](../../performance/README.md)
+[Current results](../performance.md) · [Plan](../../performance/PLAN.md) · [Workload guide](../../performance/GUIDE.md)
 
 These reports record the measurements and recommendations at each phase.
 For the current priorities, see the performance plan.
@@ -76,7 +76,7 @@ assignment requests, producing 66 batches and 24 waiting responses.
 3. **Selector runtime.** The 66 native calls in the burst took 10.1 ms combined.
    Recheck under longer workloads before spending time optimizing the selector.
 
-Stage percentiles cannot be added together. Use the [full baseline](../../performance/README.md#full-baseline)
+Stage percentiles cannot be added together. Use the [full baseline](../../performance/GUIDE.md#full-baseline)
 to compare matched workloads and evaluate the provisional targets.
 
 ## Polling and drafts

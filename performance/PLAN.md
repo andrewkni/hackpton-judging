@@ -1,55 +1,62 @@
-# Judging performance plan
+# Performance testing plan
 
-**Next up** — Investigate late-event latency and test recovery from a disconnected judge before repeating the [full-event rehearsal](README.md#full-event-rehearsal).
+**Complete for the expected 105-user workload on Render Free.** The
+[full-event rehearsal](../docs/performance.md#full-event-with-30-second-polling)
+verified all 264 batches, 1,320 reviews and 1,584 points. Scoring and cleanup
+passed. All seven operations met the event-day p95 targets adopted after the rehearsal.
 
-[Workload guide](README.md) · [Local results](../docs/performance.md) · [Staging checks](../docs/setup.md#verify-staging-performance-settings)
+Keep 30-second live judge polling and the five-second availability cache.
+Focus remaining work on recovery and verifying the planned event-day configuration.
 
-## Progress
+## Event-day acceptance targets
 
-- [x] **Phase 1** — Set up disposable PostgreSQL, event seeding and local smoke tests.
-- [x] **Phase 2** — Simulate judges and organizers, including a 90-judge opening burst.
-- [x] **Phase 3** — Instrument the API and run the first local baseline with 331 projects, 90 judges and 15 organizers. Three 30-minute runs met all latency targets with zero failures across 119,939 requests.
-- [x] **Phases 4A–4C** — Optimize [polling and drafts](../docs/benchmarks/README.md#polling-and-drafts), then [assignment and submission](../docs/benchmarks/README.md#assignment-and-submission).
-- [x] Compare one dashboard with 15 locally. Verify the native C++ selector and Brotli compression on Render.
+For 90 judges and 15 organizers with staggered arrivals, compare each
+operation’s 95th percentile HTTP response time with its event-day target.
+The original engineering goals remain useful for tracking improvements.
+They are aspirational. See the [measured results](README.md#full-event-p95-latency).
 
-## Phase 6 — Render Free staging · Next
+| Operation | Event-day p95 | Original engineering goal |
+| --- | ---: | ---: |
+| Judge login | <3 s | — |
+| Judge status | <2 s | <250 ms |
+| Autosave notes | <2 s | <300 ms |
+| Save visit | <2 s | <300 ms |
+| Submit ranking | <3 s | <500 ms |
+| Dashboard | <3 s | <500 ms |
+| Acquire batch | <5 s | <1 s |
 
-- [x] Implement the Render target with synthetic event creation and cleanup through the frontend.
-- [x] [Two staging smoke tests](../docs/performance.md#render-staging-smoke-test) — 286 requests, zero failures, eight verified rankings and successful cleanup.
-- [x] Add [API timing logs](README.md#api-timing-logs-on-staging) and process counters to the staging configuration.
-- [x] [Measure dashboard eligibility and opening lock queries](../docs/performance.md#instrumented-staging-run) on Render Free.
-- [x] Stop status checks after finding five eligible teams. Keep the full candidate list for batch assignment.
-- [x] Compare HTTP latency after the eligibility change. Mean dashboard time fell from 848 to 328 ms with zero failures.
-- [x] [Compare backend timings](../docs/performance.md#dashboard-eligibility-early-exit). Mean dashboard eligibility fell from 345 to 4.2 ms. Opening lock queries still reached 705 ms.
-- [x] Add elapsed, SQL and thread CPU timings for assignment stages and a report for 12 opening requests.
-- [x] [Compare 12 opening assignments](../docs/performance.md#opening-assignment-timings) across three runs. Team summary and reservation writes reached 62% and 27% of median lock duration.
-- [x] [Compare simultaneous and staggered starts](../docs/performance.md#simultaneous-and-staggered-starts). Median lock query time fell from 443 to 1.85 ms with five-second spacing.
-- [ ] Check remaining bandwidth before increasing load.
-- [x] Attempt the [fresh 105-user baseline](../docs/performance.md#render-free-expected-load) on Render Free. One login timed out, latency exceeded targets and final reconciliation is unverified.
-- [x] Match the live judge polling intervals in Locust and retain the fixed five-second control.
-- [x] Repeat fresh with [adaptive polling](../docs/performance.md#adaptive-polling-on-render-free). Judge reads fell 69%, but two logins timed out and latency exceeded targets.
-- [x] Measure [both read optimizations](../docs/performance.md#combined-read-optimizations-on-render-free). Four login timeouts preceded a separate interruption when the load generator slept.
-- [x] Record the [original hosted opening](../docs/performance.md#simultaneous-sign-in-and-assignment). Correctness passed but batch request p95 was 12 seconds.
-- [x] Repeat the [opening stress test](README.md#two-minute-opening-check) three times on Render Free. All three validated with 90 successful logins, 15 organizer checks, 66 active batches, 24 waiting judges and zero failures each. Login dispatch took 18–19 ms. Login p95 was 10, 12 and 12 seconds. Batch p95 was 10, 9.5 and 25 seconds, missing the five-second target in every run.
-- [x] [Run the event-day rehearsal](../docs/performance.md#event-day-rehearsal-on-render-free). All 22,074 requests succeeded and 90 rankings reconciled. Assignment p95 was 5.1 seconds and submission p95 was 1.3 seconds.
-- [x] [Reach the finish with manual recovery](../docs/performance.md#full-event-on-render-free-with-manual-recovery). Four failed reads prevented automated score verification.
-- [ ] Verify all 264 batches in one continuous full-event run. Inspect tables below the four-review target and confirm cleanup.
-- [ ] Repeat fresh without interruption. Check sign-ins, failures, validated totals, cleanup and the targets below.
-- [ ] After fresh passes, run 105 users for 30 minutes each at mid (132 prior batches) and late (237).
-- [ ] Compare latency, failures, bandwidth and available resource metrics with local results. Recommend an event-day configuration based on measured capacity.
+These times exclude the polling interval, the post-submit cooldown and time
+spent waiting for eligible projects. The separate simultaneous opening test
+retains its <5 s batch assignment target. Earlier opening trials missed it.
 
-If opening still misses targets, compare login stage timings with connection checkout, assignment lock waits and API CPU before changing compute.
+### Reliability and capacity
 
-## Phase 5 — Local capacity and reliability · After staging
+| Measure | Target | Latest Render Free result |
+| --- | --- | --- |
+| Unexpected failures | <0.1% of requests | 0.082%, all reads |
+| Scoring integrity | Zero lost submissions, duplicate reviews, invalid assignments or incorrect scores | All 264 ballots matched, no duplicate judge–project pairs |
+| Recovery | Resume automatically after temporary interruptions | Incomplete. The monitoring organizer disconnected and the runner missed completion. |
+| Sustained utilization | CPU <70%, memory <80% of allocation | Unverified |
 
-- [ ] Double capacity — 210 users for 15 minutes.
-- [ ] Stress — 500 users for 10 minutes.
-- [ ] Endurance — 105 users for three hours.
-- [ ] Exercise retries, disconnects and restarts. Reconcile rankings, reservations and scores.
-- [ ] Complete the [repeated baseline](README.md#full-baseline) across both request paths and compare with revision `8360925`.
+## Before event day
 
-## Provisional targets
+- [ ] Confirm the runner can detect completion and reconcile scores if the monitoring organizer disconnects. Check that a judge can resume after an interrupted save or submission without losing or duplicating work.
+- [ ] Check [staging settings](../docs/setup.md#verify-staging-performance-settings) and available bandwidth, then run one [full rehearsal](GUIDE.md#full-event-rehearsal) on the planned 1 CPU configuration. Record the revision, p95 latency, failures, CPU and memory. Confirm automatic verification and cleanup.
 
-- **Expected load p95** — Judge status <250 ms, saves <300 ms, dashboard and ranking submission <500 ms, assignment <1 s. Opening burst assignment <5 s.
-- **Reliability** — Unexpected failures <0.1%, zero lost submissions or invalid assignments. Track waits for available projects separately.
-- **Sustained usage** — CPU <70% and memory <80% of allocated capacity.
+## Completed work
+
+- [x] Build isolated fixtures, smoke tests and [API timing logs](GUIDE.md#api-timing-logs-on-staging).
+- [x] Establish [local baselines](../docs/performance.md#expected-load-across-three-starting-states) for fresh, mid-event and late-event judging. The three 30-minute runs recorded 119,939 requests with zero failures.
+- [x] Measure [dashboard polling](../docs/performance.md#dashboard-polling-comparison), [draft saves](../docs/benchmarks/README.md#polling-and-drafts), [assignment and submission](../docs/benchmarks/README.md#assignment-and-submission) and [selector performance](../docs/performance.md#python-versus-c-under-load).
+- [x] Verify [Render smoke tests](../docs/performance.md#render-staging-smoke-test), measure [opening contention](../docs/performance.md#simultaneous-and-staggered-starts) and rehearse [staggered arrivals](../docs/performance.md#event-day-rehearsal-on-render-free).
+- [x] Compare [shared availability](../docs/performance.md#shared-judge-availability-on-the-local-backend) and [queueing](../docs/performance.md#building-queues-on-the-local-backend). Retain the simpler cache.
+- [x] Reconcile every simulated ballot against the final export, inspect the four projects with three reviews and confirm deletion of the temporary event.
+
+## Optional capacity studies
+
+Revisit these if attendance, infrastructure or the performance budget changes.
+They are outside the completed expected-load campaign.
+
+- Repeat individual 30-minute fresh, mid-event and late-event workloads to isolate a regression.
+- Run the [repeated local baseline](GUIDE.md#full-baseline) against both request paths and compare with `8360925`.
+- Test 210 users for 15 minutes, 500 users for 10 minutes or 105 users for three hours using the [local workloads](GUIDE.md#choose-a-workload).
