@@ -1,7 +1,7 @@
 """Group comparable validated runs and show median [min–max] across repetitions."""
 import argparse
 import json
-from collections import defaultdict
+from collections import Counter, defaultdict
 from math import ceil
 from pathlib import Path
 from statistics import median
@@ -39,6 +39,24 @@ def load_run(path):
         resources["new submissions"] = {"count": flow["submissions"]}
         for status, count in flow["assignments"].items():
             resources["batch response / " + status] = {"count": count}
+        if "live_judges" in flow:
+            resources["judges reaching live"] = {"count": flow["live_judges"]}
+            resources["login spread (s)"] = {"peak": flow["login_dispatch_ms"] / 1000}
+            presses = flow["first_batch_seconds"]
+            resources["first request after live start (s)"] = {
+                "count": len(presses), "p50": median(presses), "p95": percentile(presses),
+            }
+            resources["judges requesting in first minute"] = {"count": sum(t <= 60 for t in presses)}
+        if "ballots" in flow:
+            ballots = flow["ballots"]
+            reviews = Counter(t for b in ballots for t in b["tables"])
+            resources["judges submitting"] = {"count": len({b["judge"] for b in ballots})}
+            resources["verified reviews"] = {"count": sum(reviews.values())}
+            resources["verified points"] = {"count": 6 * len(ballots)}
+            resources["elapsed minutes"] = {"mean": (window["end"] - window["start"]) / 60}
+            for table in range(1, 332):
+                if reviews[table] < 4:
+                    resources[f"below target / table {table} reviews"] = {"count": reviews[table]}
         if waits:
             resources["completed waits (s)"] = {"p50": median(waits), "p95": percentile(waits)}
     if remote:
@@ -51,7 +69,8 @@ def load_run(path):
             record = json.loads(line)
             if window["start"] <= record["at"] <= window["end"]:
                 for key, value in record.items():
-                    if key.endswith("_ms") or key == "sql_count":
+                    if key.endswith("_ms") or key in ("sql_count", "availability_cache_reads",
+                                                        "availability_cache_rebuilds"):
                         timings[record["endpoint"] + " / " + key].append(value)
     if not timings or not rows or "Aggregated" not in requests:
         raise ValueError(f"Incomplete run: {path}")
@@ -75,6 +94,8 @@ def publish(paths, destination):
         cfg = json.loads(group)
         lines += ["## {scenario} · {target} · {state} · {profile} · {seconds}s".format(**cfg), "",
                   f"Runs {', '.join(path.name for path, _ in runs)}", ""]
+        if cfg["scenario"] == "full-event":
+            lines += ["The duration in the heading is the time limit. See elapsed minutes for actual runtime.", ""]
         if cfg.get("polling") in ("adaptive", "fixed"):
             lines += [f"Judge polling — {cfg['polling']}", ""]
         if cfg["target"] == "render":

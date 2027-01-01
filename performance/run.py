@@ -13,7 +13,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from monitor import watch
-from scenarios import SCENARIOS, STATES, baseline_matrix
+from scenarios import (DAY_RUNS, FAST_DAY, FAST_FULL_LIMIT, MAX_BATCHES, SCENARIOS, STATES,
+                       baseline_matrix, finished)
 from servers import API, PROXY, ROOT, BACKEND, FRONTEND, LOCUST, PYTHON, build_frontend, process, servers
 from report import publish
 
@@ -27,7 +28,7 @@ def workload(name, profile, seconds, seed, manifest, results, origin, polling="a
     report = results / "workflow.json"
     load_env = dict(os.environ, PERF_MANIFEST=str(manifest), PERF_PROFILE=profile,
                     PERF_SCENARIO=name, PERF_POLLING=polling, PERF_SEED=str(seed), PERF_REPORT=str(report))
-    rate = SCENARIOS[name].users if name == "opening" else 10
+    rate = SCENARIOS[name].users if name in ("opening", *DAY_RUNS) else 10
     command = [LOCUST, "-m", "locust", "-f", script, "--headless",
                "--host", origin, "-u", str(SCENARIOS[name].users), "-r", str(rate),
                "-t", f"{seconds}s", "--stop-timeout", "35", "--only-summary",
@@ -110,7 +111,7 @@ def run(tmp, name, profile, seconds, seed, state="fresh", frontend=None, suite=N
                     validate_requests(csv.DictReader(stats))
                 validate(dashboard)
             else:
-                validate_event(name, json.loads(report.read_text()), dashboard, STATES[state])
+                validate_event(name, json.loads(report.read_text()), dashboard, STATES[state], judge_ids=users.get("judge_ids"))
             if not (results / "requests.json").exists():
                 raise RuntimeError("Missing final request statistics")
             (results / "validated.json").write_text(json.dumps({"start": start, "end": end}))
@@ -159,7 +160,42 @@ def opening_summary(results):
     print(summary, flush=True)
 
 
-def validate_event(name, report, dashboard, initial=0, organizer_action="Organizer login"):
+def validate_finish(report, dashboard, judge_ids):
+    from collections import Counter
+
+    ballots = report["ballots"]
+    if not report.get("finish_seen") or not finished(dashboard):
+        raise RuntimeError(f"Event did not finish before cutoff ({len(ballots)}/{MAX_BATCHES} batches)")
+    if len(ballots) != MAX_BATCHES or report["submissions"] != MAX_BATCHES:
+        raise RuntimeError(f"Event exhausted early ({len(ballots)}/{MAX_BATCHES} batches)")
+    reviews, points, counts = Counter(), Counter(), Counter()
+    seen = set()
+    for ballot in ballots:
+        judge = judge_ids[ballot["judge"]]
+        tables = ballot["tables"]
+        counts[judge] += 1
+        for table in tables:
+            if (judge, table) in seen:
+                raise RuntimeError("Judge evaluated the same table twice")
+            seen.add((judge, table))
+            reviews[table] += 1
+        for score, position in enumerate(ballot["ranking"]):
+            points[tables[position - 1]] += 3 - score
+    if counts != {j["id"]: j["completed_batches"] for j in dashboard["judges"]}:
+        raise RuntimeError("Per-judge batch counts disagree")
+    short = {}
+    for team in dashboard["teams"]:
+        table = team["table"]
+        if (team["submitted"], team["points"]) != (reviews[table], points[table]):
+            raise RuntimeError(f"Review count or score disagrees at table {table}")
+        if reviews[table] < 4:
+            short[table] = reviews[table]
+    print(f"Verified {len(seen)} reviews and {sum(points.values())} points. "
+          f"Tables below four reviews (table: count) {short}")
+    return short
+
+
+def validate_event(name, report, dashboard, initial=0, organizer_action="Organizer login", judge_ids=None):
     scenario = SCENARIOS[name]
     counts = report["requests"]
     judges, teams = dashboard["judges"], dashboard["teams"]
@@ -179,6 +215,12 @@ def validate_event(name, report, dashboard, initial=0, organizer_action="Organiz
     elif (counts.get("Dashboard", 0) < scenario.organizers
           or counts.get("Judge status", 0) < scenario.judges or (not active and not batches)):
         raise RuntimeError("Missing user activity")
+    if name in DAY_RUNS and (
+        counts.get("Judge check-in") != scenario.judges or counts.get("Practice complete") != scenario.judges
+        or counts.get("Practice close") != 1 or counts.get("Live start") != 1
+        or report.get("live_judges") != scenario.judges or not batches
+    ):
+        raise RuntimeError("Incomplete check-in, practice or live judging")
     if name == "opening" and (
         len(active) != 66 or report["waiting_at_stop"] != 24
         or report["last_status"] != {"judging": 66, "waiting": 24}
@@ -196,6 +238,8 @@ def validate_event(name, report, dashboard, initial=0, organizer_action="Organiz
             or any(t["submitted"] + t["pending"] > 4 for t in teams)
             or pending != sum(b["resolved"] for b in active)):
         raise RuntimeError("Dashboard and acknowledged submissions disagree")
+    if name == "full-event":
+        validate_finish(report, dashboard, judge_ids)
     print(f"Verified {batches} submissions, {len(active)} active batches, "
           f"{report['waiting_at_stop']} waiting judges.")
 
@@ -271,7 +315,7 @@ def staging_trial(client, name, state, seed, opening, polling):
     config = dict(target="render", origin=ORIGIN, scenario=name, state=state, seed=seed,
                   judges=scenario.judges, organizers=scenario.organizers, seconds=scenario.seconds,
                   profile=profile, initial_batches=STATES[state], polling=polling_policy(name, polling))
-    with rehearsal(client, "Benchmark " + run_id, STATES[state]) as data:
+    with rehearsal(client, "Benchmark " + run_id, STATES[state], day=name in DAY_RUNS) as data:
         if opening:
             config["opening"] = data["opening"] = opening
         results.mkdir(parents=True)
@@ -301,7 +345,7 @@ def staging_trial(client, name, state, seed, opening, polling):
             verify_rankings(client, base)
         else:
             flow = json.loads((results / "workflow.json").read_text())
-            validate_event(name, flow, dashboard, STATES[state], "Organizer session")
+            validate_event(name, flow, dashboard, STATES[state], "Organizer session", data.get("judge_ids"))
     (results / "validated.json").write_text(json.dumps({"start": start, "end": end}))
     publish([results], results / "report.md")
     print("Staging validation and cleanup passed.")
@@ -328,13 +372,17 @@ def main():
     if args.polling and args.scenario in ("smoke", "burst", "opening", "check", "baseline"):
         parser.error("--polling requires an individual workload with judge polling")
     polling = args.polling or "adaptive"
+    if args.scenario in DAY_RUNS and (
+        args.duration is not None or args.state != "fresh" or polling != "adaptive"
+    ):
+        parser.error("This rehearsal requires fresh state, adaptive polling and default timing")
     if args.opening and (args.target != "render" or args.scenario != "smoke"):
         parser.error("--opening requires smoke --target render")
     if args.target == "render" and (
-        args.scenario not in ("smoke", "opening", "expected") or args.selector != "native"
+        args.scenario not in ("smoke", "opening", "expected", *DAY_RUNS) or args.selector != "native"
         or args.profile or args.duration is not None
     ):
-        parser.error("Render supports smoke, opening and realistic expected runs with default timing")
+        parser.error("Render supports smoke, opening, event-day, full-event and realistic expected runs with default timing")
     if args.scenario in ("baseline", "check") and args.selector != "native":
         parser.error("This command requires the native selector")
     if args.scenario in ("smoke", "burst", "opening", "baseline", "check"):
@@ -366,6 +414,8 @@ def main():
                 build_frontend(frontend)
             profile = args.profile or ("accelerated" if args.scenario == "smoke" else "realistic")
             seconds = args.duration or SCENARIOS[args.scenario].seconds
+            if args.scenario in DAY_RUNS and profile == "accelerated":
+                seconds = FAST_FULL_LIMIT if args.scenario == "full-event" else FAST_DAY.seconds
             path = run(tmp, args.scenario, profile, seconds, args.seed, args.state, frontend,
                        selector=args.selector, polling=polling)
             publish([path], path / "report.md")

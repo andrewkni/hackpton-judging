@@ -10,6 +10,7 @@ from sqlalchemy import func, select, tuple_
 from sqlalchemy.orm import Session, joinedload, raiseload
 
 from auth import OrganizerAccess, require_organizer
+from availability import poll_status, team_summary
 from dashboard_cache import dashboard_cache
 from database import get_session
 from models.judge import Judge
@@ -136,7 +137,7 @@ class JudgeAvailability(Availability):
     """Read one judge's history and one summary row per active team in their building."""
 
     @timed("availability_ms")
-    def __init__(self, session: Session, event: Event, judge: Judge, *, status_only=False):
+    def __init__(self, session: Session, event: Event, judge: Judge, *, status_only=False, poll=False):
         super().__init__(event)
         with stage("batch_states"):
             states = session.scalars(select(LiveBatch.state).where(
@@ -145,9 +146,14 @@ class JudgeAvailability(Availability):
         self.last_state = states[-1] if states else None
         self.has_active_batch = "active" in states
         self.opening = False
+        self.cached_status = None
         self.completed[judge.id] = states.count("submitted")
         if (self.has_active_batch or event.status != "live" or judge.paused or not judge.checked_in or judge.building_id is None
                 or self.completed[judge.id] >= event.max_batches_per_judge):
+            return
+
+        if poll:
+            self.cached_status = poll_status(session, event, judge, BATCH_SIZE, has_history=bool(states))
             return
 
         # Before the first release, every previously assigned team is still
@@ -177,19 +183,11 @@ class JudgeAvailability(Availability):
         # Count occupied slots even above a reduced target. A first excused
         # absence has no slot, but still counts as seen (as do abandoned visits).
         with stage("team_summary"):
-            query = (
-                select(Team.id, Team.team_number, Team.table_number, Team.project_name,
-                       func.count(LiveVisit.review_slot).filter(LiveBatch.state == "submitted").label("submitted"),
-                       func.count().filter(LiveBatch.state == "active", LiveVisit.outcome == "evaluated").label("pending"),
-                       func.bool_or(LiveVisit.held).label("held"),
-                       func.bool_or((LiveBatch.judge_id == judge.id) & LiveVisit.outcome.is_not(None)).label("seen"),
-                       func.array_agg(LiveVisit.review_slot).filter(LiveVisit.review_slot.is_not(None)).label("slots"))
-                .select_from(Team).join(Team.location).join(VenueTable.room)
-                .outerjoin(LiveVisit, LiveVisit.team_id == Team.id)
-                .outerjoin(LiveBatch, LiveBatch.id == LiveVisit.batch_id)
-                .where(Team.event_id == event.id, Team.status == "active", Room.building_id == judge.building_id)
-                .group_by(Team.id).order_by(Team.table_number, Team.team_number)
-            )
+            query = team_summary(
+                event.id, judge.building_id, Team.team_number, Team.table_number, Team.project_name,
+                func.bool_or((LiveBatch.judge_id == judge.id) & LiveVisit.outcome.is_not(None)).label("seen"),
+                func.array_agg(LiveVisit.review_slot).filter(LiveVisit.review_slot.is_not(None)).label("slots"),
+            ).order_by(Team.table_number, Team.team_number)
             rows = session.execute(query).all()
         with stage("availability_build"):
             self.teams = {}
@@ -354,15 +352,15 @@ def current_judge_view(session: Session, event: Event, judge: Judge):
     return idle_judge_view(session, event, judge)
 
 
-def idle_judge_view(session: Session, event: Event, judge: Judge):
-    state = JudgeAvailability(session, event, judge, status_only=True)
+def idle_judge_view(session: Session, event: Event, judge: Judge, *, poll=False):
+    state = JudgeAvailability(session, event, judge, status_only=True, poll=poll)
     if state.has_active_batch:
         # A concurrent assignment committed after the first lookup.
         batch = active_batch(session, judge)
         if batch is not None:
             return active_view(session, event, judge, batch)
-        state = JudgeAvailability(session, event, judge, status_only=True)
-    return state.idle_view(judge, state.judge_status(judge))
+        state = JudgeAvailability(session, event, judge, status_only=True, poll=poll)
+    return state.idle_view(judge, state.cached_status or state.judge_status(judge))
 
 
 def lock_event(session: Session, event_id: UUID, *, shared=False):
@@ -625,7 +623,7 @@ def judge_view(event_id: UUID, request: Request, response: Response, session: Se
     response.headers["Cache-Control"] = "no-store"
     if batch is not None:
         return active_view(session, event, judge, batch)
-    return idle_judge_view(session, event, judge)
+    return idle_judge_view(session, event, judge, poll=True)
 
 
 @timed("prepare_ms")

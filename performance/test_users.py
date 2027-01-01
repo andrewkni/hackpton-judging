@@ -32,6 +32,63 @@ class JudgeActions(unittest.TestCase):
         self.judge.batch = None
         self.judge.cooldown = 0
 
+    def test_day_spreads_arrivals_and_only_delays_first_request(self):
+        w = self.workload
+        day = w.EventDay({"event": "test", "building_id": "hall", "judge_ids": list(range(90))}, w.DAY, 42)
+        self.assertEqual(day.arrivals, sorted(day.arrivals))
+        self.assertTrue(580 < day.arrivals[-1] - day.arrivals[0] <= 600)
+        self.assertTrue(all(0 <= delay <= 60 for delay in day.delays))
+        self.assertEqual(w.SCENARIOS["event-day"].seconds, 42 * 60)
+        day.live_at = 0
+        self.judge.cooldown = 25
+        ready = {"status": "ready", "attempt": None}
+        waiting = {"status": "waiting", "attempt": None}
+        self.judge.request.side_effect = [ready, ready, ready, waiting, ready, waiting]
+        with patch.object(w, "day", day), patch.object(w, "monotonic", return_value=0) as now:
+            self.judge.refresh()
+            for t in (10, 20):
+                now.return_value = t
+                self.judge.step()
+            self.assertEqual(self.judge.wait_time(), 5)
+            self.assertEqual(day.first_requests, {})
+            now.return_value = 25
+            self.judge.step()
+            self.assertEqual(self.judge.request.call_args.args[2], "Acquire batch")
+            now.return_value = 35
+            self.judge.step()
+            self.assertEqual(day.first_requests, {1: 25})
+            self.assertEqual(self.judge.request.call_count, 6)
+
+    def test_full_event_stops_once_after_exhaustion(self):
+        w = self.workload
+        organizer = object.__new__(w.OrganizerUser)
+        organizer.index, organizer.tick, organizer.role = 0, 0, "dashboard"
+        organizer.environment = Mock()
+        judges = [{"status": "insufficient_teams", "batch": None} for _ in range(90)]
+        organizer.request = Mock(return_value={"event_status": "live", "judges": judges,
+                                               "teams": [{"pending": 0}] * 331})
+        with (patch.object(w, "name", "full-event"), patch.object(w, "final_status", w.Counter()),
+              patch.object(w, "spawn") as spawn):
+            judges[0]["status"] = "waiting"
+            organizer.inspect()
+            spawn.assert_not_called()
+            judges[0]["status"] = "workload_limit"
+            organizer.inspect()
+            organizer.inspect()
+            spawn.assert_called_once_with(organizer.environment.runner.quit)
+            self.assertEqual(w.final_status, {"insufficient_teams": 89, "workload_limit": 1})
+
+    def test_coordinator_requires_complete_practice(self):
+        w = self.workload
+        day = w.EventDay({"event": "test", "building_id": "hall", "judge_ids": ["one"]}, w.DAY, 42)
+        request = Mock(side_effect=[{"checked_in": True, "building_id": "hall", "id": "one"},
+                                    {"open": False, "judges": [{"id": "one", "progress": "in_progress"}]}])
+        with patch("event_day.sleep"), self.assertRaisesRegex(RuntimeError, "finished practice"):
+            day.coordinate(request)
+        self.assertTrue(day.checked_in[0].is_set())
+        self.assertFalse(day.live.is_set())
+        self.assertEqual(request.call_count, 2)
+
     def test_opening_keeps_polling_without_visits(self):
         batch = {"id": "one", "projects": [{"table": i} for i in range(5)]}
         self.judge.request.return_value = {"status": "judging", "attempt": batch}

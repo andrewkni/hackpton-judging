@@ -6,11 +6,13 @@ from collections import Counter
 from pathlib import Path
 from time import monotonic
 
+from gevent import spawn
 from gevent.event import Event
 from gevent.lock import Semaphore
 from locust import events, task
 
-from scenarios import SCENARIOS, organizer_role
+from event_day import EventDay
+from scenarios import DAY, DAY_RUNS, FAST_DAY, MAX_BATCHES, SCENARIOS, finished, organizer_role
 from users import EventUser, data, live
 
 name = os.environ["PERF_SCENARIO"]
@@ -18,6 +20,7 @@ scenario = SCENARIOS[name]
 accelerated = os.environ["PERF_PROFILE"] == "accelerated"
 fixed_polling = os.environ.get("PERF_POLLING", "adaptive") == "fixed"
 seed = int(os.environ["PERF_SEED"])
+day = EventDay(data, FAST_DAY if accelerated else DAY, seed) if name in DAY_RUNS else None
 judge_ids = iter(range(scenario.judges))
 organizer_ids = iter(range(scenario.organizers))
 gate = Event()
@@ -30,6 +33,8 @@ login_starts = []
 waiting = {}
 wait_seconds = []
 submitted = set()
+ballots = []
+final_status = Counter()
 
 
 @events.test_stop.add_listener
@@ -42,6 +47,14 @@ def report(environment, **kwargs):
         "waiting_at_stop": len(waiting), "completed_wait_seconds": wait_seconds,
         "failures": environment.stats.total.num_failures,
     }
+    if day:
+        results["live_judges"] = len(last_status)
+        results["first_batch_seconds"] = sorted(day.first_requests.values())
+    if name == "full-event":
+        results.update(ballots=ballots, finish_seen=bool(final_status), final_status=final_status)
+        if final_status:
+            # A judge's last individual poll may predate the final dashboard.
+            results["waiting_at_stop"] = final_status["waiting"] + final_status["awaiting_submissions"]
     if login_starts:
         results["login_dispatch_ms"] = (max(login_starts) - min(login_starts)) * 1000
     if burst_starts:
@@ -59,12 +72,17 @@ class JudgeUser(EventUser):
         if "sessions" in data:
             self.client.cookies.set("judge_session", data["sessions"][self.index], path="/api")
         else:
-            if name == "opening":
+            if day:
+                day.checked_in[self.index].wait()
+            if day or name == "opening":
                 login_starts.append(monotonic())
             self.request("POST", "/api/judge-access/redeem", "Judge login",
                          {"event_id": data["join"], "code": data["codes"][self.index]})
         self.batch = None
         self.cooldown = 0
+        if day:
+            day.practice(self.request, self.rng)
+            self.cooldown = day.live_at + day.delays[self.index]
         if name == "burst":
             authenticated.add(self.index)
             if len(authenticated) == scenario.judges:
@@ -85,6 +103,8 @@ class JudgeUser(EventUser):
         self.poll_at = monotonic() + (5 if fixed_polling else delay)
 
     def acquire(self):
+        if day:
+            day.first_requests.setdefault(self.index, monotonic() - day.live_at)
         view = self.request("POST", self.path + "/batch", "Acquire batch", {})
         last_status[self.index] = view["status"]
         self.schedule_poll(view, mutation=True)
@@ -155,6 +175,11 @@ class JudgeUser(EventUser):
             raise RuntimeError("Unexpected submission result")
         self.schedule_poll(view, mutation=True)
         submitted.add(batch["id"])
+        if name == "full-event":
+            ballots.append({"judge": self.index, "tables": [p["table"] for p in batch["projects"]],
+                            "ranking": progress["ranking"]})
+            if len(ballots) % 30 == 0 or len(ballots) == MAX_BATCHES:
+                print(f"Submitted {len(ballots)}/{MAX_BATCHES} batches", flush=True)
         last_status[self.index] = view["status"]
         self.batch = None
         self.cooldown = monotonic() + 10
@@ -165,6 +190,8 @@ class JudgeUser(EventUser):
         if name == "burst":
             return 60
         deadline = self.poll_at
+        if day and last_status[self.index] == "ready" and self.index not in day.first_requests:
+            deadline = min(deadline, self.cooldown)
         if self.batch and name != "opening":
             deadline = min(deadline, self.notes_at, self.visit_at)
         return max(0, deadline - monotonic())
@@ -177,6 +204,10 @@ class JudgeUser(EventUser):
             self.refresh()
         if name == "opening":
             return
+        # Keep polling while the judge waits to press the first request button.
+        if (day and last_status[self.index] == "ready" and self.index not in day.first_requests
+                and monotonic() >= self.cooldown):
+            self.acquire()
         if self.batch and monotonic() >= self.notes_at:
             self.save(True)
         elif self.batch and monotonic() >= self.visit_at:
@@ -192,14 +223,25 @@ class OrganizerUser(EventUser):
         self.role = "dashboard" if name in ("dashboard-1", "dashboard-15") else organizer_role(self.index)
         self.tick = 0
         # Bound concurrent memory-intensive password checks on the local machine.
-        with password_checks:
-            self.organizer_login(self.index)
+        try:
+            with password_checks:
+                self.organizer_login(self.index)
+            if day and self.index == 0:
+                day.coordinate(self.request)
+        except Exception:
+            if day and self.index == 0:
+                # No other user can open the gates after a coordinator failure.
+                spawn(self.environment.runner.quit)
+            raise
 
     def wait_time(self):
         return 4 if self.role == "portal" and self.tick % 16 >= 8 else 5
 
     @task
     def inspect(self):
+        if day and not day.live.is_set():
+            self.request("GET", day.base + "/practice/organizer", "Practice roster")
+            return
         self.tick += 1
         if self.role == "portal" and self.tick % 16 >= 8:
             self.request("GET", f"{live}/judges/{self.judge}/portal", "Judge portal")
@@ -208,6 +250,11 @@ class OrganizerUser(EventUser):
         dashboard = self.request("GET", live + path, "Dashboard")
         if dashboard["event_status"] != "live" or len(dashboard["teams"]) != 331:
             raise RuntimeError("Unexpected dashboard")
+        if name == "full-event" and self.index == 0 and not final_status and finished(dashboard):
+            final_status.update(j["status"] for j in dashboard["judges"])
+            print("No active or eligible batches left. Checking final scores.", flush=True)
+            spawn(self.environment.runner.quit)
+            return
         if self.role == "portal":
             judges = dashboard["judges"]
             self.judge = judges[(self.index + self.tick) % len(judges)]["id"]

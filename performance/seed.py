@@ -14,7 +14,7 @@ from models.team import Team
 from models.venue import Building, Event, Room, VenueTable
 from organizer_security import password_hash
 from sqlalchemy import select
-from scenarios import SCENARIOS, STATES, history_batches
+from scenarios import DAY_RUNS, SCENARIOS, STATES, history_batches
 
 
 def prefill(client, base, codes, count):
@@ -45,6 +45,7 @@ def seed():
         raise RuntimeError("Refusing to seed outside the benchmark container")
 
     scenario = SCENARIOS[os.environ["PERF_SCENARIO"]]
+    day = os.environ["PERF_SCENARIO"] in DAY_RUNS
     judges = max(90, scenario.judges)
     accounts = []
     with SessionLocal.begin() as db:
@@ -57,6 +58,7 @@ def seed():
         building = Building(event_id=event.id, name="Main")
         db.add(building)
         db.flush()
+        building_id = str(building.id)
         room = Room(event_id=event.id, building_id=building.id, name="101")
         db.add(room)
         db.flush()
@@ -65,8 +67,8 @@ def seed():
         db.flush()
         db.add_all(Team(event_id=event.id, project_name=f"Project {i}", table_number=i,
                         team_number=i) for i in tables)
-        db.add_all(Judge(event_id=event.id, building_id=building.id, name=f"Judge {i:02}",
-                         checked_in=True) for i in range(1, judges + 1))
+        db.add_all(Judge(event_id=event.id, building_id=None if day else building.id, name=f"Judge {i:02}",
+                         checked_in=not day) for i in range(1, judges + 1))
         for i in range(max(15, scenario.organizers)):
             email = f"organizer{i}@example.com"
             password = secrets.token_urlsafe(24)
@@ -82,11 +84,16 @@ def seed():
         codes = client.post(base + "/judges/access-codes/generate").raise_for_status().json()["codes"]
         if len(codes) != judges:
             raise RuntimeError(f"Expected {judges} access codes")
-        client.post(base + "/live/start").raise_for_status()
-        prefill(client, base, codes, STATES[os.environ.get("PERF_STATE", "fresh")])
+        if day:
+            client.post(base + "/practice/organizer", json={"open": True}).raise_for_status()
+        else:
+            client.post(base + "/live/start").raise_for_status()
+            prefill(client, base, codes, STATES[os.environ.get("PERF_STATE", "fresh")])
 
     data = {"event": event_id, "join": join_code, "organizers": accounts,
             "codes": [entry["code"] for entry in codes]}
+    if day:
+        data.update(building_id=building_id, judge_ids=[entry["judge_id"] for entry in codes])
     Path(os.environ["PERF_MANIFEST"]).write_text(json.dumps(data))
 
 

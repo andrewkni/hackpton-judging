@@ -8,23 +8,31 @@ from fastapi import Request
 
 
 class DashboardCache:
-    def __init__(self):
+    def __init__(self, parent=None):
+        self.parent = parent
         self.build_lock = Lock()
         self.invalidated = 0
         self.snapshot = None
 
     def read(self, build):
-        # Only dashboard readers wait. A writer can invalidate an in-flight
+        # Only readers wait. A writer can invalidate an in-flight
         # build without blocking on its SQL or holding up its own commit.
         with self.build_lock:
             if self.snapshot is not None:
                 started, expires, data = self.snapshot
-                if self.invalidated < started and monotonic() < expires:
+                if (self.parent or self).invalidated < started and monotonic() < expires:
                     return data
             started = monotonic()
             data = build()
-            self.snapshot = started, monotonic() + 2, data
+            if (self.parent or self).invalidated < started:
+                self.snapshot = started, monotonic() + 2, data
             return data
+
+
+@lru_cache(maxsize=128)
+def building_cache(event_cache: DashboardCache, building_id: UUID, target: int):
+    # Separate locks and lifetimes, shared event-wide invalidation clock.
+    return DashboardCache(parent=event_cache)
 
 
 @lru_cache(maxsize=32)
