@@ -23,7 +23,7 @@ def polling_policy(name, polling):
     return {"smoke": "smoke", "burst": "none"}.get(name, polling)
 
 
-def workload(name, profile, seconds, seed, manifest, results, origin, polling="adaptive"):
+def workload(name, profile, seconds, seed, manifest, results, origin, polling="30s"):
     script = "smoke.py" if name == "smoke" else "locustfile.py"
     report = results / "workflow.json"
     load_env = dict(os.environ, PERF_MANIFEST=str(manifest), PERF_PROFILE=profile,
@@ -37,7 +37,7 @@ def workload(name, profile, seconds, seed, manifest, results, origin, polling="a
 
 
 def run(tmp, name, profile, seconds, seed, state="fresh", frontend=None, suite=None, selector="native",
-        polling="adaptive"):
+        polling="30s"):
     import psycopg
     from cryptography.fernet import Fernet
 
@@ -288,7 +288,7 @@ def baseline(tmp, seed):
         publish(completed, destination)
 
 
-def run_staging(name, state, seed, opening=None, polling="adaptive", repeat=1):
+def run_staging(name, state, seed, opening=None, polling="30s", repeat=1):
     from staging import staging_session
 
     with staging_session() as client:
@@ -357,7 +357,7 @@ def main():
     parser.add_argument("scenario", choices=[*SCENARIOS, "check", "baseline"])
     parser.add_argument("--repeat", type=int, choices=[1, 2, 3], default=1,
                         help="Render opening trials with one sign-in and separate benchmark events")
-    parser.add_argument("--polling", choices=["adaptive", "fixed"], help="Judge status timing (fixed uses 5s)")
+    parser.add_argument("--polling", choices=["30s", "adaptive", "fixed"], help="Judge status timing (fixed uses 5s)")
     parser.add_argument("--profile", choices=["accelerated", "realistic"])
     parser.add_argument("--duration", type=int, help="override workload duration in seconds")
     parser.add_argument("--seed", type=int, default=42)
@@ -371,11 +371,11 @@ def main():
         parser.error("--repeat requires opening --target render")
     if args.polling and args.scenario in ("smoke", "burst", "opening", "check", "baseline"):
         parser.error("--polling requires an individual workload with judge polling")
-    polling = args.polling or "adaptive"
+    polling = args.polling or "30s"
     if args.scenario in DAY_RUNS and (
-        args.duration is not None or args.state != "fresh" or polling != "adaptive"
+        args.duration is not None or args.state != "fresh" or polling != "30s"
     ):
-        parser.error("This rehearsal requires fresh state, adaptive polling and default timing")
+        parser.error("This rehearsal requires fresh state, 30s polling and default timing")
     if args.opening and (args.target != "render" or args.scenario != "smoke"):
         parser.error("--opening requires smoke --target render")
     if args.target == "render" and (

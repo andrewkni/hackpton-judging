@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { api, ApiError, request } from "../../../../lib/api";
 import BatchForm, { UnsavedNotes, type Attempt, type Progress } from "../../BatchForm";
 import JudgeWorkspace from "../../JudgeWorkspace";
-import { judgePollDelay, judgeStatus } from "../../live-status";
+import { JUDGE_POLL_MS, judgeStatus } from "../../live-status";
 import { pollWhileVisible } from "../../../../lib/polling";
 
 type Batch = Attempt & { id: string; notes: string };
@@ -104,7 +104,7 @@ export default function JudgeLive({ eventId }: { eventId: string }) {
       }
     }
     // Mutations already return a fresh view. Resume the timer without a duplicate GET.
-    const stopPolling = pollWhileVisible(refresh, () => (refreshFailed ? 10_000 : judgePollDelay(viewRef.current)), {
+    const stopPolling = pollWhileVisible(refresh, () => (refreshFailed ? 10_000 : JUDGE_POLL_MS), {
       immediate: !hasLoadedView.current,
     });
     return () => {

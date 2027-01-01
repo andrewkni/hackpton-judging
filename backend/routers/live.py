@@ -729,6 +729,9 @@ def write_batch(event_id: UUID, batch_id: UUID, data: LiveProgress, session: Ses
         if data.version != batch.version:
             raise HTTPException(409, "The batch changed on another device. Reload your saved work.")
         validate_progress(data, batch, submit)
+        if not submit and data.notes is not None and request is not None:
+            saved = ballot(batch)
+            request.state.notes_only = data.outcomes == saved["outcomes"] and data.ranking == saved["ranking"]
         # The event lock serializes both judge and organizer submissions.
         absent_ids = [v.team_id for v, outcome in zip(batch.visits, data.outcomes, strict=True)
                       if outcome == "absent"]
@@ -801,10 +804,10 @@ def organizer_assign_batch(event_id: UUID, judge_id: UUID,
 
 
 @organizer_router.patch("/judges/{judge_id}/batches/{batch_id}")
-def organizer_save_batch(event_id: UUID, judge_id: UUID, batch_id: UUID, data: LiveProgress,
+def organizer_save_batch(event_id: UUID, judge_id: UUID, batch_id: UUID, data: LiveProgress, request: Request,
                          access: OrganizerAccess = Depends(require_organizer),
                          session: Session = Depends(get_session)):
-    return write_batch(event_id, batch_id, data, session, submit=False, organizer=access, judge_id=judge_id)
+    return write_batch(event_id, batch_id, data, session, submit=False, request=request, organizer=access, judge_id=judge_id)
 
 
 @organizer_router.post("/judges/{judge_id}/batches/{batch_id}/submit")

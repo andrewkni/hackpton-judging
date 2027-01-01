@@ -138,7 +138,7 @@ caffeinate -i python3 performance/run.py opening --target render --repeat 3
 Locust launches 90 judges and 15 organizers in one wave. Its high spawn-rate
 warning is expected. The full expected workload ramps at 10 users per second.
 Each judge signs in, checks status and requests work as soon as eligible.
-There is no login barrier. Judges continue adaptive status polling without
+There is no login barrier. Judges continue 30-second status polling without
 autosaves, visits or rankings. Organizers run the usual mixed workload.
 The separate local `burst` test synchronizes assignments after login.
 
@@ -391,16 +391,16 @@ Smoke, burst and opening have fixed timing. Event-day and full-event timing is f
 
 ## How the simulation works
 
-Live judge workloads default to `--polling adaptive`. After a response,
-judges wait 30 seconds while evaluating, closed or finished and 10 seconds
-otherwise, including when paused mid-batch. Writes return an updated view
-and reset the timer. The next visit or notes deadline can fire sooner.
-Organizer timing, smoke and synchronized burst behavior are unchanged.
+Live judge workloads default to `--polling 30s` for all live judge states.
+The previous `--polling adaptive` control waits 30 seconds while evaluating,
+closed or finished and 10 seconds otherwise. Both measure from the response.
+Writes return an updated view and reset the timer. The next visit or notes
+deadline can fire sooner. Organizer timing and the post-submit cooldown are unchanged.
 
 For the December 31 control use
 `python3 performance/run.py expected --target render --state fresh --polling fixed`.
 This reproduces five-second status polling independent of saves. Compare
-with the same command using `--polling adaptive` on the same deployment.
+with the same command using `--polling 30s` on the same deployment.
 Check `config.json` for the polling policy. Locust drives HTTP directly,
 so verify the live browser behavior separately with Playwright.
 
@@ -421,8 +421,9 @@ invalidate that worker's snapshot. Manual refreshes bypass sharing. Count
 dashboard records with `rebuild_ms` to measure builds and compare
 `sql_count` on judge reads with `active_view_ms` to measure active reads.
 
-Idle judge status polls share a separate two-second availability snapshot
-per worker, event, building and review target. Event writes invalidate it.
+Idle judge status polls share a separate five-second availability snapshot
+per worker, event, building and review target. Event writes invalidate it
+except for notes-only draft saves.
 Judge history stays private to each request. Assignments and submissions
 always use fresh data. In `judge_view` timings, sum `availability_cache_reads`
 and subtract `availability_cache_rebuilds` (missing values count as zero)

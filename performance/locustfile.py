@@ -18,7 +18,8 @@ from users import EventUser, data, live
 name = os.environ["PERF_SCENARIO"]
 scenario = SCENARIOS[name]
 accelerated = os.environ["PERF_PROFILE"] == "accelerated"
-fixed_polling = os.environ.get("PERF_POLLING", "adaptive") == "fixed"
+polling = os.environ.get("PERF_POLLING", "30s")
+fixed_polling = polling == "fixed"
 seed = int(os.environ["PERF_SEED"])
 day = EventDay(data, FAST_DAY if accelerated else DAY, seed) if name in DAY_RUNS else None
 judge_ids = iter(range(scenario.judges))
@@ -99,7 +100,7 @@ class JudgeUser(EventUser):
         if fixed_polling and mutation:
             return
         slow = view.get("status") in ("judging", "closed", "building_complete", "workload_limit")
-        delay = 30 if slow and not view.get("paused") else 10
+        delay = 30 if polling == "30s" or (slow and not view.get("paused")) else 10
         self.poll_at = monotonic() + (5 if fixed_polling else delay)
 
     def acquire(self):

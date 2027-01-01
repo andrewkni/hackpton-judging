@@ -151,6 +151,8 @@ test("active polling recovers from an error, detects pause, closure and reopenin
   await expect(page.getByText("Temporary failure")).toBeVisible();
   await page.clock.fastForward(10_000);
   await expect(page.getByText(/paused by an organizer/)).toBeVisible();
+  await page.clock.fastForward(20_000);
+  expect(polls).toBe(2);
   await page.clock.fastForward(10_000);
   await expect(page.getByText(/closed general judging/)).toBeVisible();
   await page.clock.fastForward(30_000);
