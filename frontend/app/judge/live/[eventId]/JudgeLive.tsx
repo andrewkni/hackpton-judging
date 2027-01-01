@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { api, ApiError, request } from "../../../../lib/api";
 import BatchForm, { UnsavedNotes, type Attempt, type Progress } from "../../BatchForm";
 import JudgeWorkspace from "../../JudgeWorkspace";
-import { JUDGE_POLL_MS, judgeStatus } from "../../live-status";
+import { JUDGE_POLL_MS, judgeStatus, NOTES_AUTOSAVE_MS, isWaitingForTeams, canPrefetchBatch } from "../../live-status";
 import { pollWhileVisible } from "../../../../lib/polling";
 
 type Batch = Attempt & { id: string; notes: string };
@@ -92,7 +92,7 @@ export default function JudgeLive({ eventId }: { eventId: string }) {
           setRetry(undefined);
         }
         receiveView(updated, true);
-        if (["waiting", "awaiting_submissions", "insufficient_teams"].includes(updated.status)) setRequested(true);
+        if (isWaitingForTeams(updated.status)) setRequested(true);
         refreshFailed = false;
         setLoadError("");
       } catch (error) {
@@ -126,7 +126,7 @@ export default function JudgeLive({ eventId }: { eventId: string }) {
       try {
         const updated = await api<View>(base + "/batch", {});
         receiveView(updated, true);
-        setRequested(["waiting", "awaiting_submissions", "insufficient_teams"].includes(updated.status));
+        setRequested(isWaitingForTeams(updated.status));
         if (duringCooldown) {
           prefetchedBatch.current = true;
           if (cooldownElapsed.current) setSubmitPhase(undefined);
@@ -183,9 +183,7 @@ export default function JudgeLive({ eventId }: { eventId: string }) {
         if (submit) {
           setRequested(false);
           setNewBatchNotice(undefined);
-          const shouldPrefetch = ["ready", "waiting", "awaiting_submissions", "insufficient_teams"].includes(
-            updated.status,
-          );
+          const shouldPrefetch = canPrefetchBatch(updated.status);
           cooldownElapsed.current = false;
           prefetchedBatch.current = false;
           setSubmitPhase(shouldPrefetch ? "submitted" : undefined);
@@ -243,7 +241,7 @@ export default function JudgeLive({ eventId }: { eventId: string }) {
         false,
         true,
       );
-    }, 700);
+    }, NOTES_AUTOSAVE_MS);
     return () => window.clearTimeout(timer);
   }, [base, busy, notes, retry, save, signedOut, view]);
 
@@ -340,8 +338,7 @@ export default function JudgeLive({ eventId }: { eventId: string }) {
 
   const draftNotes = notes?.batchId === batch?.id ? notes?.value : undefined;
   const noteValue = draftNotes ?? batch?.notes ?? "";
-  const waitingForTeams =
-    !submitPhase && !batch && !!view && ["waiting", "awaiting_submissions", "insufficient_teams"].includes(view.status);
+  const waitingForTeams = !submitPhase && !batch && !!view && isWaitingForTeams(view.status);
   const canRequest = !submitPhase && view?.status === "ready" && !batch && !view.paused;
   const waitMessage =
     view?.status === "insufficient_teams"

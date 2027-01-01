@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import BatchForm, { UnsavedNotes, type Attempt, type Outcome, type Progress } from "../../judge/BatchForm";
 import JudgeWorkspace from "../../judge/JudgeWorkspace";
-import { judgeStatus } from "../../judge/live-status";
+import { judgeStatus, NOTES_AUTOSAVE_MS, isWaitingForTeams, canPrefetchBatch } from "../../judge/live-status";
 import { api, ApiError } from "../../../lib/api";
 import { pollWhileVisible } from "../../../lib/polling";
 
@@ -61,7 +61,7 @@ export default function OrganizerJudgeView({
       const updated = await api<View>(`${base}/live/judges/${judgeId}/batch`, {});
       setView(updated);
       setNotes(updated.attempt?.notes ?? "");
-      requested.current = ["waiting", "awaiting_submissions", "insufficient_teams"].includes(updated.status);
+      requested.current = isWaitingForTeams(updated.status);
       if (duringCooldown) {
         prefetchedBatch.current = true;
         if (cooldownElapsed.current) {
@@ -157,9 +157,7 @@ export default function OrganizerJudgeView({
       }
       failedNotes.current = null;
       if (submit) {
-        const shouldPrefetch = ["ready", "waiting", "awaiting_submissions", "insufficient_teams"].includes(
-          updated.status,
-        );
+        const shouldPrefetch = canPrefetchBatch(updated.status);
         cooldownElapsed.current = false;
         prefetchedBatch.current = false;
         cooldownActive.current = shouldPrefetch;
@@ -203,16 +201,12 @@ export default function OrganizerJudgeView({
       failedNotes.current === notes
     )
       return;
-    const timer = window.setTimeout(() => void save(progress, false, true), 700);
+    const timer = window.setTimeout(() => void save(progress, false, true), NOTES_AUTOSAVE_MS);
     return () => window.clearTimeout(timer);
   }, [attempt, busy, notes, progress, save, submitPhase, view?.status]);
 
   if (!ready) return null;
-  const waitingForTeams =
-    !submitPhase &&
-    !attempt &&
-    !!view &&
-    ["waiting", "awaiting_submissions", "insufficient_teams"].includes(view.status);
+  const waitingForTeams = !submitPhase && !attempt && !!view && isWaitingForTeams(view.status);
   const workloadComplete = view?.status === "workload_limit" && !attempt;
   const buildingComplete = view?.status === "building_complete" && !attempt;
   const canWait = !submitPhase && view?.status === "ready";

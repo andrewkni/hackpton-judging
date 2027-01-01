@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { pollWhileVisible } from "../../../lib/polling";
 import Link from "next/link";
 import HackathonSettings from "./HackathonSettings";
@@ -10,8 +10,7 @@ import PracticeRound from "./PracticeRound";
 import LiveDashboard from "./LiveDashboard";
 import FinalistSelection from "./FinalistSelection";
 import Roster from "./Roster";
-import MoveTables from "./MoveTables";
-import RoomTables from "./RoomTables";
+import VenueMap from "./VenueMap";
 import { api, type JudgingEvent, type Named, type Room, type Team, type TableLocation } from "../../../lib/api";
 
 const actions = { event: "Create event", building: "Add building", room: "Add room", team: "Register team" };
@@ -41,7 +40,7 @@ export default function Setup({ pathname }: { pathname: string }) {
   const step = steps.find((item) => setupPath + item.path === pathname) ?? steps[0];
   const [tables, setTables] = useState<TableLocation[]>([]);
   const [events, setEvents] = useState<JudgingEvent[]>([]);
-  const [selected, setSelected] = useState("");
+  const [selectedEventId, setSelectedEventId] = useState("");
   const [pendingEvent, setPendingEvent] = useState("");
   const [buildings, setBuildings] = useState<Named[]>([]);
   const [rooms, setRooms] = useState<Room[]>([]);
@@ -49,32 +48,14 @@ export default function Setup({ pathname }: { pathname: string }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const roomsByBuilding = useMemo(() => {
-    const grouped = new Map<string, Room[]>();
-    for (const room of rooms) {
-      const group = grouped.get(room.building_id) ?? [];
-      group.push(room);
-      grouped.set(room.building_id, group);
-    }
-    return grouped;
-  }, [rooms]);
-  const tablesByRoom = useMemo(() => {
-    const grouped = new Map<string, number[]>();
-    for (const table of tables) {
-      const group = grouped.get(table.room_id) ?? [];
-      group.push(table.table_number);
-      grouped.set(table.room_id, group);
-    }
-    return grouped;
-  }, [tables]);
 
   const [action, setAction] = useState<Action>("event");
-  const [building, setBuilding] = useState("");
+  const [dialogBuildingId, setDialogBuildingId] = useState("");
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
   const loadVersion = useRef(0);
-  const current = events.find((e) => e.id === selected);
+  const current = events.find((e) => e.id === selectedEventId);
   const editable = current?.status === "setup";
   const live = current?.status === "live";
   const tracks = Array.from(
@@ -83,7 +64,7 @@ export default function Setup({ pathname }: { pathname: string }) {
   const sponsorTracks = Array.from(
     new Set([...(current?.sponsor_tracks ?? []), ...teams.flatMap((t) => t.sponsors)].filter(Boolean)),
   ).sort();
-  const base = "/" + selected;
+  const base = "/" + selectedEventId;
 
   async function load(id?: string, refreshEvents = false) {
     const version = ++loadVersion.current;
@@ -98,7 +79,7 @@ export default function Setup({ pathname }: { pathname: string }) {
       if (!event) {
         if (version === loadVersion.current) {
           setEvents(list);
-          setSelected("");
+          setSelectedEventId("");
           setBuildings([]);
           setRooms([]);
           setTeams([]);
@@ -110,7 +91,7 @@ export default function Setup({ pathname }: { pathname: string }) {
       const [venues, locations, roster, map] = await fetchSetup(prefix);
       if (version !== loadVersion.current) return;
       if (refreshEvents || !events.length) setEvents(list);
-      setSelected(event.id);
+      setSelectedEventId(event.id);
       setPendingEvent("");
       localStorage.setItem("event", event.id);
       setBuildings(venues);
@@ -139,7 +120,7 @@ export default function Setup({ pathname }: { pathname: string }) {
   }, []);
 
   useEffect(() => {
-    if (!selected || loading || error) return;
+    if (!selectedEventId || loading || error) return;
     let active = true;
     const stop = pollWhileVisible(
       async () => {
@@ -151,7 +132,7 @@ export default function Setup({ pathname }: { pathname: string }) {
             fetchSetup(base),
           ]);
           if (!active || version !== loadVersion.current || start !== revision.current) return;
-          if (!list.some((event) => event.id === selected)) {
+          if (!list.some((event) => event.id === selectedEventId)) {
             setSyncError(true);
             return;
           }
@@ -172,11 +153,11 @@ export default function Setup({ pathname }: { pathname: string }) {
       active = false;
       stop();
     };
-  }, [selected, base, loading, error]);
+  }, [selectedEventId, base, loading, error]);
 
   useEffect(() => {
     setNotice("");
-  }, [pathname, selected]);
+  }, [pathname, selectedEventId]);
 
   useEffect(() => {
     if (!notice) return;
@@ -186,7 +167,7 @@ export default function Setup({ pathname }: { pathname: string }) {
 
   function open(kind: Action, buildingId = "") {
     setAction(kind);
-    setBuilding(buildingId);
+    setDialogBuildingId(buildingId);
     setFormError("");
     setNotice("");
     dialog.current?.querySelector("form")?.reset();
@@ -200,13 +181,13 @@ export default function Setup({ pathname }: { pathname: string }) {
     setSaving(true);
     setFormError("");
     try {
-      let id = selected;
+      let id = selectedEventId;
       if (action === "event") {
         id = (await api<JudgingEvent>("", fields)).id;
       } else if (action === "building") {
         await api(base + "/buildings", fields);
       } else if (action === "room") {
-        await api(base + "/buildings/" + building + "/rooms", fields);
+        await api(base + "/buildings/" + dialogBuildingId + "/rooms", fields);
       } else {
         const tableNumber = Number(fields.table_number);
         const table = available.find((t) => t.table_number === tableNumber);
@@ -238,6 +219,103 @@ export default function Setup({ pathname }: { pathname: string }) {
   const roomName = (id: string | null) => rooms.find((r) => r.id === id)?.name;
   const occupied = new Set(teams.map((t) => t.table_number));
   const available = tables.filter((t) => !occupied.has(t.table_number));
+
+  function reloadWithNotice(message: string) {
+    setNotice(message);
+    void load(selectedEventId);
+  }
+  function renderStep(current: JudgingEvent) {
+    switch (step.path) {
+      case "/live":
+        return (
+          <LiveDashboard
+            key={selectedEventId}
+            base={base}
+            eventStatus={current.status}
+            eventName={current.name}
+            onStatusChange={(status) => {
+              revision.current++;
+              setEvents((previous) =>
+                previous.map((event) => (event.id === selectedEventId ? { ...event, status } : event)),
+              );
+            }}
+          />
+        );
+      case "/finalists":
+        return <FinalistSelection key={selectedEventId} base={base} />;
+      case "/practice":
+        return <PracticeRound key={selectedEventId} base={base} buildings={buildings} />;
+      case "/judges":
+        return (
+          <Judges
+            key={selectedEventId}
+            base={base}
+            eventId={current.join_code}
+            buildings={buildings}
+            hasMappedTables={tables.length > 0}
+            editable={editable}
+            live={live}
+          />
+        );
+      case "":
+        return (
+          <HackathonSettings
+            key={selectedEventId}
+            event={current}
+            importedMainTracks={Array.from(
+              new Set(teams.map((team) => team.main_track?.trim()).filter((track): track is string => !!track)),
+            ).sort()}
+            importedSponsorTracks={Array.from(
+              new Set(teams.flatMap((team) => team.sponsors.map((track) => track.trim())).filter(Boolean)),
+            ).sort()}
+            onSaved={saveSettings}
+          />
+        );
+      case "/venues":
+        return (
+          <VenueMap
+            base={base}
+            buildings={buildings}
+            rooms={rooms}
+            teams={teams}
+            tables={tables}
+            availableCount={available.length}
+            live={live}
+            editable={editable}
+            buildingName={buildingName}
+            open={open}
+            onChanged={reloadWithNotice}
+            onTablesSaved={(room, numbers) => {
+              revision.current++;
+              setTables((previous) =>
+                [
+                  ...previous.filter((t) => t.room_id !== room.id),
+                  ...numbers.map((table_number) => ({ room_id: room.id, table_number })),
+                ].sort((a, b) => a.table_number - b.table_number),
+              );
+              setNotice("Tables saved for " + room.name);
+            }}
+          />
+        );
+      default:
+        return (
+          <Roster
+            key={selectedEventId}
+            base={base}
+            teams={teams}
+            tables={tables}
+            availableTables={available.length}
+            editable={editable}
+            live={live}
+            rooms={rooms}
+            buildingName={buildingName}
+            onRegister={() => open("team")}
+            onSaved={reloadWithNotice}
+          />
+        );
+    }
+  }
+
   return (
     <>
       <main className={`setup-workspace wrap relative z-10 py-7 ${step.path === "/judges" ? "judge-workspace" : ""}`}>
@@ -268,10 +346,10 @@ export default function Setup({ pathname }: { pathname: string }) {
               <select
                 className="sm:max-w-64! transition-colors"
                 aria-label="Current event"
-                value={pendingEvent || selected}
+                value={pendingEvent || selectedEventId}
                 onChange={(e) => {
                   const id = e.target.value;
-                  if (id === selected) return;
+                  if (id === selectedEventId) return;
                   setPendingEvent(id);
                   setNotice("");
                   void load(id);
@@ -283,7 +361,7 @@ export default function Setup({ pathname }: { pathname: string }) {
                   </option>
                 ))}
               </select>
-              {current && <ExportSpreadsheet key={current.id} eventId={current.id} disabled={!selected} />}
+              {current && <ExportSpreadsheet key={current.id} eventId={current.id} disabled={!selectedEventId} />}
               <button onClick={() => open("event")}>+ New event</button>
             </div>
           )}
@@ -338,7 +416,7 @@ export default function Setup({ pathname }: { pathname: string }) {
             )}
           </aside>
           <div
-            key={`${step.path}:${selected}`}
+            key={`${step.path}:${selectedEventId}`}
             aria-busy={loading}
             className={`setup-content min-w-0 transition-opacity duration-150 ${loading && current ? "pointer-events-none opacity-60" : "opacity-100"}`}
           >
@@ -367,162 +445,7 @@ export default function Setup({ pathname }: { pathname: string }) {
                 {current.status === "closed" && step.path !== "/live" && (
                   <p className="mb-4">Judging is closed. Setup is read-only.</p>
                 )}
-                {step.path === "/live" ? (
-                  <LiveDashboard
-                    key={selected}
-                    base={base}
-                    eventStatus={current.status}
-                    eventName={current.name}
-                    onStatusChange={(status) => {
-                      revision.current++;
-                      setEvents((previous) =>
-                        previous.map((event) => (event.id === selected ? { ...event, status } : event)),
-                      );
-                    }}
-                  />
-                ) : step.path === "/finalists" ? (
-                  <FinalistSelection key={selected} base={base} />
-                ) : step.path === "/practice" ? (
-                  <PracticeRound key={selected} base={base} buildings={buildings} />
-                ) : step.path === "/judges" ? (
-                  <Judges
-                    key={selected}
-                    base={base}
-                    eventId={current.join_code}
-                    buildings={buildings}
-                    hasMappedTables={tables.length > 0}
-                    editable={editable}
-                    live={live}
-                  />
-                ) : step.path === "" ? (
-                  <HackathonSettings
-                    key={selected}
-                    event={current}
-                    importedMainTracks={Array.from(
-                      new Set(teams.map((team) => team.main_track?.trim()).filter((track): track is string => !!track)),
-                    ).sort()}
-                    importedSponsorTracks={Array.from(
-                      new Set(teams.flatMap((team) => team.sponsors.map((track) => track.trim())).filter(Boolean)),
-                    ).sort()}
-                    onSaved={saveSettings}
-                  />
-                ) : step.path === "/venues" ? (
-                  <>
-                    <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-                      <div>
-                        <h2>Table map</h2>
-                        <p>
-                          Table numbers are unique across the event. Moving a table keeps its team ID and assignment.
-                        </p>
-                        {live && (
-                          <p className="text-sm text-slate-600">
-                            Live judging · Only tables outside active batches can move.
-                          </p>
-                        )}
-                      </div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <div
-                          className="flex items-center gap-2"
-                          aria-label={tables.length + " tables mapped, " + available.length + " available"}
-                        >
-                          <span className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-600">
-                            <strong className="text-slate-900">{tables.length}</strong> mapped
-                          </span>
-                          <span className="rounded-lg border border-orange-200 bg-orange-50 px-3 py-2 text-sm text-slate-700">
-                            <strong className="text-slate-900">{available.length}</strong> available
-                          </span>
-                        </div>
-                        {(editable || live) && (
-                          <div className="flex flex-wrap gap-2">
-                            {rooms.length > 1 && tables.length > 0 && (
-                              <MoveTables
-                                rooms={rooms}
-                                teams={teams}
-                                tables={tables}
-                                buildingName={buildingName}
-                                base={base}
-                                onMoved={(message) => {
-                                  setNotice(message);
-                                  void load(selected);
-                                }}
-                              />
-                            )}
-                            {editable && <button onClick={() => open("building")}>+ Add building</button>}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                    {!buildings.length && (
-                      <section className="mb-5 p-6">
-                        Add your first building, then create a room to map its tables.
-                      </section>
-                    )}
-                    {buildings.map((b) => {
-                      const locations = roomsByBuilding.get(b.id) ?? [];
-                      const count = locations.reduce(
-                        (total, room) => total + (tablesByRoom.get(room.id)?.length ?? 0),
-                        0,
-                      );
-                      return (
-                        <section key={b.id} className="mb-5">
-                          <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-50 px-5 py-4">
-                            <div>
-                              <h2>{b.name}</h2>
-                              <p>
-                                {locations.length} room{locations.length === 1 ? "" : "s"} · {count} table
-                                {count === 1 ? "" : "s"}
-                              </p>
-                            </div>
-                            {editable && <button onClick={() => open("room", b.id)}>+ Add room</button>}
-                          </div>
-                          {!locations.length && <p className="p-5">Add a room to assign tables in this building.</p>}
-                          {locations.map((room) => (
-                            <RoomTables
-                              key={room.id}
-                              room={room}
-                              base={base}
-                              editable={editable}
-                              onDeleted={() => {
-                                setNotice("Deleted room " + room.name);
-                                void load(selected);
-                              }}
-                              numbers={tablesByRoom.get(room.id) ?? []}
-                              refresh={(numbers) => {
-                                revision.current++;
-                                setTables((previous) =>
-                                  [
-                                    ...previous.filter((t) => t.room_id !== room.id),
-                                    ...numbers.map((table_number) => ({ room_id: room.id, table_number })),
-                                  ].sort((a, b) => a.table_number - b.table_number),
-                                );
-                                setNotice("Tables saved for " + room.name);
-                              }}
-                            />
-                          ))}
-                        </section>
-                      );
-                    })}
-                  </>
-                ) : (
-                  <>
-                    <Roster
-                      key={selected}
-                      base={base}
-                      teams={teams}
-                      tables={tables}
-                      availableTables={available.length}
-                      editable={editable}
-                      live={live}
-                      rooms={rooms}
-                      buildingName={buildingName}
-                      onRegister={() => open("team")}
-                      onSaved={(message) => {
-                        setNotice(message);
-                        void load(selected);
-                      }}
-                    />
-                  </>
-                )}
+                {renderStep(current)}
               </>
             )}
           </div>
@@ -543,9 +466,9 @@ export default function Setup({ pathname }: { pathname: string }) {
           if (saving) e.preventDefault();
         }}
       >
-        <form key={action + building} className="grid gap-4" onSubmit={save}>
+        <form key={action + dialogBuildingId} className="grid gap-4" onSubmit={save}>
           <h2 id="form-title">{actions[action]}</h2>
-          {action === "room" && <p>{buildingName(building)}</p>}
+          {action === "room" && <p>{buildingName(dialogBuildingId)}</p>}
           {action !== "team" ? (
             <label>
               {action === "event" ? "Event" : action === "building" ? "Building" : "Room"} name

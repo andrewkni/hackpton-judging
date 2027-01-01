@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from auth import require_organizer
+from ballots import ballot_error
 from database import get_session
 from models.judge import Judge
 from models.practice import PracticeAttempt, PracticeRound
@@ -136,14 +137,9 @@ def write_progress(event_id: UUID, data: Progress, request: Request, session: Se
             raise HTTPException(409, "This batch is closed for edits.")
         if data.version != attempt.version:
             raise HTTPException(409, "Progress changed on another device. Reload the saved batch.")
-        if len(data.outcomes) != len(attempt.projects):
-            raise HTTPException(422, "Provide one outcome for each assigned project.")
-        evaluated = {index for index, outcome in enumerate(data.outcomes, start=1) if outcome == "evaluated"}
-        final_size = min(3, len(evaluated))
-        if len(set(data.ranking)) != len(data.ranking) or set(data.ranking) - evaluated:
-            raise HTTPException(422, "Rank distinct evaluated projects only.")
-        if submit and (None in data.outcomes or len(data.ranking) != final_size):
-            raise HTTPException(422, "Finish every visit and rank the required projects before submitting.")
+        error = ballot_error(data.outcomes, data.ranking, len(attempt.projects), submit)
+        if error:
+            raise HTTPException(422, error)
         attempt.outcomes = data.outcomes
         attempt.ranking = data.ranking
         attempt.version += 1

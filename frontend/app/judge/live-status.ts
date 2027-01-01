@@ -15,3 +15,13 @@ export const judgeStatus: Record<string, string> = {
 };
 
 export const JUDGE_POLL_MS = 30_000;
+
+export const NOTES_AUTOSAVE_MS = 700;
+
+export function isWaitingForTeams(status: string) {
+  return ["waiting", "awaiting_submissions", "insufficient_teams"].includes(status);
+}
+
+export function canPrefetchBatch(status: string) {
+  return status === "ready" || isWaitingForTeams(status);
+}

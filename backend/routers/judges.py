@@ -149,6 +149,42 @@ def add_judge(event_id: UUID, data: JudgeInput, session: Session = Depends(get_s
     return judge
 
 
+def _header_index(headers: list[str], *aliases: str) -> int | None:
+    return next((headers.index(alias) for alias in aliases if alias in headers), None)
+
+
+def _parse_judge_csv(stream: io.TextIOWrapper) -> list[JudgeDetails]:
+    entries = []
+    name_column = None
+    email_column = None
+    for record, row in enumerate(read_csv_rows(stream), start=1):
+        if record > MAX_CSV_ROWS or len(row) > MAX_CSV_COLUMNS:
+            raise HTTPException(422, "Use no more than 20,000 CSV rows and 500 columns.")
+        if any("\0" in cell for cell in row):
+            raise HTTPException(422, "Upload a UTF-8 judge CSV.")
+        if name_column is None:
+            headers = [cell.strip().casefold() for cell in row]
+            name_column = _header_index(headers, "judge name", "name")
+            if name_column is not None:
+                email_column = _header_index(headers, "email", "email address")
+            continue
+
+        name = row[name_column] if name_column < len(row) else ""
+        email = row[email_column] if email_column is not None and email_column < len(row) else ""
+        if not name.strip() and not email.strip():
+            continue
+        try:
+            entries.append(JudgeDetails(name=name, email=email))
+        except ValidationError as exc:
+            raise HTTPException(422, f"Row {record} needs a valid judge name and email (if provided).") from exc
+
+    if name_column is None:
+        raise HTTPException(422, "Include a Name or Judge Name column in the judge CSV.")
+    if not entries:
+        raise HTTPException(422, "No judges found in the CSV.")
+    return entries
+
+
 @router.post("/import")
 def import_judges(event_id: UUID, file: UploadFile, session: Session = Depends(get_session)):
     size = file.file.seek(0, io.SEEK_END)
@@ -156,42 +192,12 @@ def import_judges(event_id: UUID, file: UploadFile, session: Session = Depends(g
         raise HTTPException(413, f"Judge CSV files must be {MAX_CSV_MB} MB or smaller.")
     file.file.seek(0)
     stream = io.TextIOWrapper(file.file, encoding="utf-8-sig", newline="")
-    entries = []
-    name_column = None
-    email_column = None
     try:
-        for record, row in enumerate(read_csv_rows(stream), start=1):
-            if record > MAX_CSV_ROWS or len(row) > MAX_CSV_COLUMNS:
-                raise HTTPException(422, "Use no more than 20,000 CSV rows and 500 columns.")
-            if any("\0" in cell for cell in row):
-                raise HTTPException(422, "Upload a UTF-8 judge CSV.")
-            if name_column is None:
-                headers = [cell.strip().casefold() for cell in row]
-                name_header = next((name for name in ("judge name", "name") if name in headers), None)
-                if name_header is not None:
-                    name_column = headers.index(name_header)
-                    email_header = next((name for name in ("email", "email address") if name in headers), None)
-                    if email_header is not None:
-                        email_column = headers.index(email_header)
-                continue
-
-            name = row[name_column] if name_column < len(row) else ""
-            email = row[email_column] if email_column is not None and email_column < len(row) else ""
-            if not name.strip() and not email.strip():
-                continue
-            try:
-                entries.append(JudgeDetails(name=name, email=email))
-            except ValidationError as exc:
-                raise HTTPException(422, f"Row {record} needs a valid judge name and email (if provided).") from exc
+        entries = _parse_judge_csv(stream)
     except (UnicodeError, csv.Error) as exc:
         raise HTTPException(422, "Could not read the judge CSV. Check its encoding and CSV formatting.") from exc
     finally:
         stream.detach()
-
-    if name_column is None:
-        raise HTTPException(422, "Include a Name or Judge Name column in the judge CSV.")
-    if not entries:
-        raise HTTPException(422, "No judges found in the CSV.")
 
     imported = 0
     with session.begin():
