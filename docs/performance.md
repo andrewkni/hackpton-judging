@@ -1,22 +1,77 @@
-# Judging performance checks
+# Judging performance results
 
-[Performance plan and targets](../performance/PLAN.md) · [Benchmark history](benchmarks/README.md)
+**Expected-load testing is complete on Render Free.** All 264 batches matched
+the export. The next deployment check is a rehearsal on the planned 1 CPU
+configuration. [Plan and targets](../performance/PLAN.md) · [Run guide](../performance/GUIDE.md) · [Earlier runs](#earlier-runs)
 
-See the [workload guide](../performance/README.md) for commands, timing profiles,
-and result files. Local checks use one FastAPI worker and PostgreSQL 17.
-The native selector is the default. Locust runs on the same machine. The frontend target includes the Next.js proxy. Browser rendering and hosted
-network latency are outside the local measurements.
+## Full event with 30-second polling
 
-- [Building queues on the local backend](#building-queues-on-the-local-backend)
-- [Render Free expected load](#render-free-expected-load)
-- [Adaptive polling opening check](#adaptive-polling-opening-check)
-- [Simultaneous sign-in and assignment](#simultaneous-sign-in-and-assignment)
-- [Render staging smoke test](#render-staging-smoke-test)
-- [Opening assignment timings](#opening-assignment-timings)
-- [Expected load across three starting states](#expected-load-across-three-starting-states)
-- [Dashboard polling comparison](#dashboard-polling-comparison)
-- [Python versus C++ under load](#python-versus-c-under-load)
-- [Batch selection in isolation](#python-versus-c-batch-selection)
+**All 264 batches were submitted without manual scoring.** On December 31,
+2026 (Pacific time), run `20270101-020714-c93cf3cc` exercised Render Free
+staging at revision `98a2973` for 98 minutes. All 90 judges checked in,
+completed practice and submitted rankings. Fifteen organizers monitored
+the event. Live judges polled every 30 seconds and the API cached project
+availability for five seconds across notes-only saves.
+
+**Score verification.** The exported workbook’s Judge Dispatch rows 8–271
+matched all 264 ballots in `workflow.json` by judge, assigned tables and
+ranked picks. Recalculating from those picks yielded 1,584 points across
+1,320 reviews with no repeated judge–project pairs. Of 331 teams, 327
+received four reviews. Tables 259, 278, 307 and 328 received three each.
+The four remaining reviews could not fill another five-project batch.
+
+| Operation | Requests | Failures | Median | p95 |
+| --- | ---: | ---: | ---: | ---: |
+| Judge login | 90 | 0 | 210 ms | 1.4 s |
+| Judge status | 13,604 | 18 | 190 ms | 1.1 s |
+| Acquire batch | 464 | 0 | 530 ms | 3.6 s |
+| Autosave notes | 1,320 | 0 | 240 ms | 1.2 s |
+| Save visit | 1,320 | 0 | 260 ms | 1.4 s |
+| Submit ranking | 264 | 0 | 510 ms | 2.0 s |
+| Dashboard | 10,523 | 12 | 490 ms | 2.3 s |
+| Batch log | 2,180 | 2 | 350 ms | 1.3 s |
+| Organizer judge view | 880 | 1 | 230 ms | 1.5 s |
+| All requests, including setup and practice | 40,164 | 33 | 250 ms | 1.6 s |
+
+The read failure rate across all requests was 0.082%, below the 0.1%
+target. All scoring writes succeeded. All seven operations met the
+[event-day p95 targets](../performance/PLAN.md#event-day-acceptance-targets)
+adopted after this run. The six operations with original engineering goals
+remained above those more ambitious thresholds.
+Compared with the [previous full event](#full-event-on-render-free-with-manual-recovery),
+judge status p95 fell from 3.1 to 1.1 seconds and submission p95 fell from
+3.2 to 2.0 seconds. Both polling and caching changed between runs.
+
+**API restart on Render Free.** The restart disrupted 32 reads. At
+7:34:24 PM Pacific, the API began a graceful shutdown and two batch log
+requests returned HTTP 502. Startup finished at 7:34:52 PM. Between
+7:34:54 and 7:34:59 PM, 30 pending reads hit the 30-second timeout.
+The logs do not identify what triggered the restart. The other failure
+was an earlier dashboard 502 at 7:03:33 PM.
+
+**Automatic validation.** Locust stopped each simulated user after a failed
+read, including the organizer that detects completion. The operator exported
+the results and stopped the run. The runner never recorded completion
+(`finish_seen: false`) or produced `validated.json`. The separate comparison
+of the export against all 264 ballots passed.
+
+**Cleanup passed.** After the operator stopped the run, the runner deleted
+the temporary staging event and printed `Removed Benchmark 20270101-020714-c93cf3cc`.
+
+## Earlier runs
+
+| Area | Measurements |
+| --- | --- |
+| Hosted rehearsals | [Previous full event](#full-event-on-render-free-with-manual-recovery) · [Short event-day run](#event-day-rehearsal-on-render-free) · [Expected load](#render-free-expected-load) |
+| Staging diagnostics | [Smoke tests](#render-staging-smoke-test) · [Opening check](#adaptive-polling-opening-check) · [Simultaneous sign-in](#simultaneous-sign-in-and-assignment) · [Assignment timings](#opening-assignment-timings) |
+| Local comparisons | [Availability cache](#shared-judge-availability-on-the-local-backend) · [Queue experiment](#building-queues-on-the-local-backend) · [Three starting states](#expected-load-across-three-starting-states) · [Dashboards](#dashboard-polling-comparison) |
+| Selector and early development | [Python and C++ under load](#python-versus-c-under-load) · [Selector in isolation](#python-versus-c-batch-selection) · [Early benchmarks](benchmarks/README.md) |
+
+Local checks use one FastAPI worker and PostgreSQL 17. The native selector
+is the default. Locust runs on the same machine. The frontend target includes
+the Next.js proxy. Local measurements exclude browser rendering and hosted
+network latency. Recommendations below reflect each run's configuration at
+the time. See the [current plan](../performance/PLAN.md) for follow-up work.
 
 ## Building queues on the local backend
 
@@ -107,7 +162,7 @@ organizer's manual edits. These results alone cannot identify a CPU bottleneck.
 ## Event-day rehearsal on Render Free
 
 Run `20261231-215406-27213f9b` on December 31, 2026 used the
-[event-day workload](../performance/README.md#event-day-rehearsal) with
+[event-day workload](../performance/GUIDE.md#event-day-rehearsal) with
 adaptive polling, 331 projects and 15 organizer clients sharing one session.
 All 90 judges signed in over 590 seconds, completed practice and reached live
 judging. During 30 minutes of live judging, the runner verified 90 rankings
@@ -189,7 +244,7 @@ Summed checkout time was 41% of summed API duration. Checkout includes
 connection checks and scheduling delays, so this does not isolate pool
 contention. Native selection took a median 1.7 ms when invoked. Timings
 overlap. Compare adaptive judge polling first with organizer traffic held
-constant. Use the [workload guide](../performance/README.md) to repeat
+constant. Use the [workload guide](../performance/GUIDE.md) to repeat
 the fixed-delay control and adaptive run.
 
 ### Adaptive polling on Render Free
@@ -235,7 +290,7 @@ A separate staging check confirmed the benchmark event was gone.
 
 Of 780 late API timing records, 172 of 245 dashboards reused a snapshot
 and all 300 active judge reads used two SQL statements. Test the
-[opening](../performance/README.md#two-minute-opening-check) separately
+[opening](../performance/GUIDE.md#two-minute-opening-check) separately
 before repeating the full workload with idle sleep inhibited.
 
 ## Adaptive polling opening check
@@ -282,7 +337,7 @@ writes later in judging can invalidate snapshots more often. The hosted
 
 ## Simultaneous sign-in and assignment
 
-The [two-minute opening check](../performance/README.md#two-minute-opening-check)
+The [two-minute opening check](../performance/GUIDE.md#two-minute-opening-check)
 starts 90 judges and 15 organizers in one wave. On Render Free, run
 `20261231-205537-8ca18fb9` dispatched the judge logins within 12 ms.
 All 939 HTTP requests succeeded and cleanup passed. Of 90 judges, 66
@@ -428,7 +483,7 @@ selector calls took under 0.6 ms.
 
 ### Opening assignment timings
 
-Three [four-judge smoke runs](../performance/README.md#diagnose-opening-assignments)
+Three [four-judge smoke runs](../performance/GUIDE.md#diagnose-opening-assignments)
 on December 30, 2026 completed 444 HTTP requests with zero failures.
 Each validated four rankings, 20 reviews and 24 points. All three events
 were removed. The [detailed report](benchmarks/assignment-timings.md)
@@ -530,7 +585,7 @@ Both events ran for a fixed duration with 5–10 seconds per visit. The
 single pair gives a workload-specific observation. Use the repeated burst
 comparison for the stronger claim about concurrent assignment latency.
 
-[Reproduction commands](../performance/README.md#compare-assignment-http-latency)
+[Reproduction commands](../performance/GUIDE.md#compare-assignment-http-latency)
 · [Individual measurements](benchmarks/selector-load.csv). Runs used revision
 `8518c92577bc` with local benchmark changes, CPython 3.13.5, a Release
 extension, seed 42 and a fresh database per run. Only the selector was
@@ -552,7 +607,7 @@ reservations, HTTP and judge wait times are outside the timer.
 | 4 | 3,970.84 | 35.24 | 112.68× |
 | 5 | 3,910.03 | 36.17 | 108.09× |
 
-[Reproduce the benchmark](../performance/README.md#python-versus-c-batch-selection)
+[Reproduce the benchmark](../performance/GUIDE.md#python-versus-c-batch-selection)
 with seed 42. This run used the selector at `be6adc8db791`, CPython 3.13.5
 and a CMake Release build on macOS arm64. The benchmark warms both selectors,
 alternates call order and divides the median Python total by the median C++
@@ -697,7 +752,7 @@ measured judge and dashboard p95s stayed below the provisional targets.
 If staging shows CPU pressure, try sharing a snapshot among overlapping
 requests for the same event (4E) first.
 
-Both [dashboard scenarios](../performance/README.md#choose-a-workload)
+Both [dashboard scenarios](../performance/GUIDE.md#choose-a-workload)
 ran for 30 minutes each in real time with 90 judges, 331 projects, 237 prior
 batches, seed 42 and one native FastAPI worker on revision `52b2478a9b3d`.
 Organizers signed in and polled only the dashboard. Each run validated
