@@ -17,7 +17,7 @@ class JudgeActions(unittest.TestCase):
             manifest = Path(tmp) / "users.json"
             manifest.write_text(json.dumps({"event": "test", "codes": []}))
             with patch.dict(os.environ, PERF_MANIFEST=str(manifest), PERF_SCENARIO="expected",
-                            PERF_PROFILE="realistic", PERF_POLLING="adaptive", PERF_SEED="42", LOCUST_SKIP_MONKEY_PATCH="1"):
+                            PERF_PROFILE="realistic", PERF_POLLING="30s", PERF_SEED="42", LOCUST_SKIP_MONKEY_PATCH="1"):
                 import locustfile
                 cls.workload = locustfile
 
@@ -43,7 +43,7 @@ class JudgeActions(unittest.TestCase):
         self.judge.cooldown = 25
         ready = {"status": "ready", "attempt": None}
         waiting = {"status": "waiting", "attempt": None}
-        self.judge.request.side_effect = [ready, ready, ready, waiting, ready, waiting]
+        self.judge.request.side_effect = [ready, waiting, ready, waiting]
         with patch.object(w, "day", day), patch.object(w, "monotonic", return_value=0) as now:
             self.judge.refresh()
             for t in (10, 20):
@@ -54,10 +54,10 @@ class JudgeActions(unittest.TestCase):
             now.return_value = 25
             self.judge.step()
             self.assertEqual(self.judge.request.call_args.args[2], "Acquire batch")
-            now.return_value = 35
+            now.return_value = 55
             self.judge.step()
             self.assertEqual(day.first_requests, {1: 25})
-            self.assertEqual(self.judge.request.call_count, 6)
+            self.assertEqual(self.judge.request.call_count, 4)
 
     def test_full_event_stops_once_after_exhaustion(self):
         w = self.workload
@@ -117,11 +117,16 @@ class JudgeActions(unittest.TestCase):
             for status in ("ready", "paused", "waiting", "awaiting_submissions", "insufficient_teams",
                            "not_checked_in", "needs_building"):
                 self.judge.schedule_poll({"status": status})
-                self.assertEqual(self.judge.poll_at, 20)
+                self.assertEqual(self.judge.poll_at, 40)
             for status in ("closed", "building_complete", "workload_limit", "judging"):
                 self.judge.schedule_poll({"status": status})
                 self.assertEqual(self.judge.poll_at, 40)
             self.judge.schedule_poll({"status": "judging", "paused": True}, mutation=True)
+            self.assertEqual(self.judge.poll_at, 40)
+
+    def test_adaptive_control_polls_waiting_judges_after_ten_seconds(self):
+        with patch.object(self.workload, "polling", "adaptive"), patch.object(self.workload, "monotonic", return_value=10):
+            self.judge.schedule_poll({"status": "waiting"})
             self.assertEqual(self.judge.poll_at, 20)
 
     def test_fixed_control_keeps_poll_deadline_across_saves(self):
@@ -141,11 +146,11 @@ class JudgeActions(unittest.TestCase):
         with patch.object(self.workload, "monotonic", return_value=20) as now:
             self.judge.refresh()
             self.assertEqual(self.judge.request.call_count, 1)
-            self.assertEqual(self.judge.poll_at, 30)
-            now.return_value = 30
+            self.assertEqual(self.judge.poll_at, 50)
+            now.return_value = 50
             self.judge.refresh()
-            self.assertEqual(self.workload.wait_seconds, [10])
-            self.assertEqual(self.judge.poll_at, 60)
+            self.assertEqual(self.workload.wait_seconds, [30])
+            self.assertEqual(self.judge.poll_at, 80)
             self.assertEqual(self.judge.batch["id"], "two")
 
     def test_prefetch_keeps_cooldown_and_uses_saved_version(self):

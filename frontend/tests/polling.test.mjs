@@ -1,24 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { judgePollDelay } from "../app/judge/live-status.ts";
+import { JUDGE_POLL_MS } from "../app/judge/live-status.ts";
 import { pollWhileVisible } from "../lib/polling.ts";
 
-test("polling follows the latest judge state, including pauses mid-batch", () => {
-  for (const status of ["judging", "building_complete", "workload_limit", "closed"]) {
-    assert.equal(judgePollDelay({ status, paused: false }), 30_000);
-  }
-  for (const status of [
-    "waiting",
-    "ready",
-    "awaiting_submissions",
-    "insufficient_teams",
-    "paused",
-    "not_checked_in",
-    "needs_building",
-  ]) {
-    assert.equal(judgePollDelay({ status, paused: false }), 10_000);
-  }
-  assert.equal(judgePollDelay({ status: "judging", paused: true }), 10_000);
+test("all live judges poll every 30 seconds", () => {
+  assert.equal(JUDGE_POLL_MS, 30_000);
 });
 
 function browser(t) {

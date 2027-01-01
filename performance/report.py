@@ -96,7 +96,7 @@ def publish(paths, destination):
                   f"Runs {', '.join(path.name for path, _ in runs)}", ""]
         if cfg["scenario"] == "full-event":
             lines += ["The duration in the heading is the time limit. See elapsed minutes for actual runtime.", ""]
-        if cfg.get("polling") in ("adaptive", "fixed"):
+        if cfg.get("polling") in ("30s", "adaptive", "fixed"):
             lines += [f"Judge polling — {cfg['polling']}", ""]
         if cfg["target"] == "render":
             lines += [f"{cfg['origin']} · seed {cfg['seed']} · shared organizer session",
