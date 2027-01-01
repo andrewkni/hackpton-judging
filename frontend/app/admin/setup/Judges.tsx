@@ -2,6 +2,7 @@ import { pollWhileVisible } from "../../../lib/polling";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api, type Named } from "../../../lib/api";
 import TrashButton from "./TrashButton";
+import { judgeCodesCsv } from "./judgeCodes";
 
 type JudgeDetails = {
   email: string | null;
@@ -23,18 +24,7 @@ type Props = {
   live: boolean;
 };
 function downloadCodes(entries: string[][]) {
-  const rows = [["Judge name", "Personal code"], ...entries];
-  const csv = rows
-    .map((row) =>
-      row
-        .map((value) => {
-          const safeValue = /^[\t\r\n]|^\s*[=+@-]/u.test(value) ? "'" + value : value;
-          return '"' + safeValue.replaceAll('"', '""') + '"';
-        })
-        .join(","),
-    )
-    .join("\r\n");
-  const url = URL.createObjectURL(new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }));
+  const url = URL.createObjectURL(new Blob([judgeCodesCsv(entries)], { type: "text/csv;charset=utf-8" }));
   const link = document.createElement("a");
   link.href = url;
   link.download = "judge-codes.csv";
