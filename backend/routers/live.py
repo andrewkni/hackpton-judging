@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session, joinedload, raiseload
 from auth import OrganizerAccess, require_organizer
 from availability import poll_status, team_summary
 from dashboard_cache import dashboard_cache
+from ballots import ballot_error
 from database import get_session
 from models.judge import Judge
 from models.live import BatchCorrection, LiveBatch, LiveVisit
@@ -47,13 +48,9 @@ class Correction(LiveProgress):
 
 
 def validate_progress(data: Progress, batch: LiveBatch, submit: bool):
-    if len(data.outcomes) != len(batch.visits):
-        raise HTTPException(422, "Provide one outcome for each assigned project.")
-    evaluated = {index for index, outcome in enumerate(data.outcomes, start=1) if outcome == "evaluated"}
-    if len(set(data.ranking)) != len(data.ranking) or set(data.ranking) - evaluated:
-        raise HTTPException(422, "Rank distinct evaluated projects only.")
-    if submit and (None in data.outcomes or len(data.ranking) != min(3, len(evaluated))):
-        raise HTTPException(422, "Finish every visit and rank the required projects before submitting.")
+    error = ballot_error(data.outcomes, data.ranking, len(batch.visits), submit)
+    if error:
+        raise HTTPException(422, error)
 
 
 def ballot(batch: LiveBatch):
