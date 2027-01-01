@@ -1,6 +1,6 @@
 # Judging performance plan
 
-**Next up** — Deploy the opening changes, then repeat the [two-minute opening check](README.md#two-minute-opening-check) three times on Render Free before another 30-minute rehearsal.
+**Next up** — Investigate late-event latency and test recovery from a disconnected judge before repeating the [full-event rehearsal](README.md#full-event-rehearsal).
 
 [Workload guide](README.md) · [Local results](../docs/performance.md) · [Staging checks](../docs/setup.md#verify-staging-performance-settings)
 
@@ -30,7 +30,10 @@
 - [x] Repeat fresh with [adaptive polling](../docs/performance.md#adaptive-polling-on-render-free). Judge reads fell 69%, but two logins timed out and latency exceeded targets.
 - [x] Measure [both read optimizations](../docs/performance.md#combined-read-optimizations-on-render-free). Four login timeouts preceded a separate interruption when the load generator slept.
 - [x] Record the [original hosted opening](../docs/performance.md#simultaneous-sign-in-and-assignment). Correctness passed but batch request p95 was 12 seconds.
-- [ ] In each of three runs verify 90 successful logins, 15 organizer checks, 66 active batches, 24 waiting judges, zero failures and batch request p95 below five seconds in the hosted opening check.
+- [x] Repeat the [opening stress test](README.md#two-minute-opening-check) three times on Render Free. All three validated with 90 successful logins, 15 organizer checks, 66 active batches, 24 waiting judges and zero failures each. Login dispatch took 18–19 ms. Login p95 was 10, 12 and 12 seconds. Batch p95 was 10, 9.5 and 25 seconds, missing the five-second target in every run.
+- [x] [Run the event-day rehearsal](../docs/performance.md#event-day-rehearsal-on-render-free). All 22,074 requests succeeded and 90 rankings reconciled. Assignment p95 was 5.1 seconds and submission p95 was 1.3 seconds.
+- [x] [Reach the finish with manual recovery](../docs/performance.md#full-event-on-render-free-with-manual-recovery). Four failed reads prevented automated score verification.
+- [ ] Verify all 264 batches in one continuous full-event run. Inspect tables below the four-review target and confirm cleanup.
 - [ ] Repeat fresh without interruption. Check sign-ins, failures, validated totals, cleanup and the targets below.
 - [ ] After fresh passes, run 105 users for 30 minutes each at mid (132 prior batches) and late (237).
 - [ ] Compare latency, failures, bandwidth and available resource metrics with local results. Recommend an event-day configuration based on measured capacity.

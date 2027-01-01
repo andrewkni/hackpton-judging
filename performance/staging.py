@@ -10,7 +10,7 @@ ORIGIN = "https://hackprinceton-judging-staging-frontend.onrender.com"
 ACCOUNTS = "/api/organizer-accounts"
 
 
-def populate(client, base, count):
+def populate(client, base, count, day=False):
     def post(path, **kwargs):
         return client.post(base + path, **kwargs).raise_for_status().json()
 
@@ -27,11 +27,20 @@ def populate(client, base, count):
     post("/teams/assign-tables")
     roster = "Name\n" + "".join(f"Judge {i:02}\n" for i in range(1, 91))
     post("/judges/import", files={"file": ("judges.csv", roster, "text/csv")})
-    post("/judges/check-in-all")
-    post("/judges/assign-buildings")
+    if not day:
+        post("/judges/check-in-all")
+        post("/judges/assign-buildings")
     codes = post("/judges/access-codes/generate")["codes"]
     if len(codes) != 90:
         raise RuntimeError("Expected 90 judge codes")
+    fixture = {"codes": [entry["code"] for entry in codes]}
+    if day:
+        practice = post("/practice/organizer", json={"open": True})
+        if count or not practice["open"] or len(practice["judges"]) != 90 or any(
+            j["checked_in"] for j in practice["judges"]
+        ):
+            raise RuntimeError("Expected a fresh practice roster")
+        return dict(fixture, building_id=building["id"], judge_ids=[entry["judge_id"] for entry in codes])
     post("/live/start")
     # Use real assignments. Network setup time is excluded from measured traffic.
     for i in range(count):
@@ -50,11 +59,11 @@ def populate(client, base, count):
             or sum(t["submitted"] for t in teams) != count * 5
             or sum(t["points"] for t in teams) != count * 6 or any(j["batch"] for j in judges)):
         raise RuntimeError("Staging event failed preflight")
-    return [entry["code"] for entry in codes]
+    return fixture
 
 
 @contextmanager
-def rehearsal(client, label, count):
+def rehearsal(client, label, count, day=False):
     events = "/api/events"
     previous = {e["id"] for e in client.get(events, params={"include_archived": True}).raise_for_status().json()}
     print(f"Creating {label}", flush=True)
@@ -64,8 +73,8 @@ def rehearsal(client, label, count):
         raise RuntimeError("Could not identify a new benchmark event")
     base = f"{events}/{event_id}"
     try:
-        codes = populate(client, base, count)
-        yield {"event": event_id, "join": event["join_code"], "codes": codes,
+        fixture = populate(client, base, count, day)
+        yield {"event": event_id, "join": event["join_code"], **fixture,
                "organizer_session": client.cookies["organizer_session"]}
     finally:
         try:

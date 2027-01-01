@@ -22,6 +22,12 @@ def elapsed(start):
     return (perf_counter() - start) * 1000
 
 
+def count(name):
+    metrics = _current.get()
+    if metrics is not None:
+        metrics[name] += 1
+
+
 def stage(name):
     """Measure a synchronous block on one worker thread, including its SQL."""
     metrics = _current.get() if ENABLED else None

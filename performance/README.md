@@ -45,6 +45,73 @@ Find HTTP latency, request counts and body sizes in
 Capture API utilization for the run window where charts are available.
 Record the deployed revision separately. Run stress and endurance locally.
 
+### Full-event rehearsal
+
+Use the same gradual arrivals and practice round as the
+[event-day rehearsal](#event-day-rehearsal), then continue through the last
+available five-project batch. From the repository root on macOS, run
+
+```sh
+caffeinate -i python3 performance/run.py full-event --target render
+```
+
+Allow up to 2 hours 12 minutes plus setup and cleanup. Check staging bandwidth
+first and keep the laptop open and connected. The 12-minute opening is followed
+by up to two hours of live judging at 3–5 minutes per project. The runner prints
+progress every 30 submissions. A judge waiting for projects is normal while
+other judges have active batches.
+
+The organizer stops the workload when the dashboard shows no active batches,
+no pending visits and no judge eligible for another batch. A fresh dashboard
+read must confirm the outcome. Hitting the time limit without seeing the finish
+fails validation. The same is true if work runs out early.
+
+A successful run requires 264 submitted batches, 1,320 reviews and 1,584 points.
+The runner checks each judge's submission count, each project's points and
+review count, and unique judge–project pairs against the simulated ballots.
+The four remaining slots cannot form a five-project batch. Review the tables
+below four reviews in the terminal or `report.md` before assessing coverage.
+The report shows actual elapsed minutes and how many judges submitted.
+On Render, look for `Staging validation and cleanup passed.`
+
+For an isolated local test with accelerated timing, run
+`python3 performance/run.py full-event --profile accelerated`. This uses the
+shortened opening and 5–10 second visits with a 335-second total limit.
+
+### Event-day rehearsal
+
+Run this from the repository root in a Mac terminal with the laptop open.
+Allow about 45 minutes, including setup and cleanup. Check remaining staging
+bandwidth before starting. The benchmark uses the existing deployed API.
+
+```sh
+caffeinate -i python3 performance/run.py event-day --target render
+```
+
+The 42-minute schedule is a planning assumption. Adjust it if the actual
+check-in process changes.
+
+| Time | Simulated activity |
+| --- | --- |
+| 0–10 min | One organizer checks in 90 judges individually and assigns their building. Each judge signs in after check-in. The other 14 organizers monitor practice. |
+| 0–12 min | Judges practice for about 30–60 seconds, mark practice complete, then keep polling every five seconds. |
+| Around minute 12 | The organizer closes practice, verifies all 90 completions and starts live judging. Judges detect the change through their own polls. |
+| First live minute | Judges press the first assignment button at staggered times when eligible. Some will wait for available projects. |
+| Remaining live session | All 15 organizers monitor the event. Judges spend 3–5 minutes per project, save notes and outcomes, submit rankings and request more work. |
+
+Locust starts all clients together, so its high spawn-rate warning is expected.
+Check `report.md` for the measured login spread, distinct judges reaching live,
+first requests and HTTP p95s. A judge waiting for eligibility may first request
+a batch after the opening minute. `validated.json` requires all 90 check-ins,
+logins and practice completions, all judges reaching live, zero HTTP failures,
+at least one live submission, reconciled scores and successful staging cleanup.
+Check latency separately. Validation alone does not establish capacity.
+
+For a local workflow check, use `python3 performance/run.py event-day --profile accelerated`.
+This compresses the timed window to 125 seconds with 20 seconds of check-in,
+live start around second 35, a six-second initial request window and 5–10 seconds
+per project. Render uses the full schedule.
+
 ### Two-minute opening check
 
 From the repository root on macOS, run:
@@ -277,14 +344,17 @@ ranges. Keep the code and machine configuration constant throughout a suite.
 
 ## Choose a workload
 
-Run one scenario at a time. The duration includes ramp-up at ten users per
-second. Setup, final validation, and cleanup are outside the timer.
+Run one scenario at a time. The timer includes ramp-up. Most scenarios
+start ten clients per second. The opening, event-day and full-event checks start all clients together. Setup, final validation, and cleanup are outside the timer.
 
 | Scenario | Judges | Organizers | Default duration |
 | --- | ---: | ---: | ---: |
 | `smoke` | 4 | 1 | 2 min |
 | `light` | 21 | 4 | 10 min |
 | `moderate` | 43 | 7 | 10 min |
+| `opening` | 90 | 15 | 2 min |
+| `event-day` | 90 | 15 | 42 min |
+| `full-event` | 90 | 15 | Up to 132 min |
 | `expected` | 90 | 15 | 30 min |
 | `dashboard-1` | 90 | 1 | 30 min |
 | `dashboard-15` | 90 | 15 | 30 min |
@@ -317,7 +387,7 @@ The default realistic profile allows 180–300 seconds per project. Accelerated
 runs allow 5–10 seconds. Compare like profiles only. The optional duration
 override is in seconds (minimum 60). The random seed controls per-judge
 evaluation times and rankings. Server tie-breaking and request order can vary.
-Smoke and burst have fixed timing.
+Smoke, burst and opening have fixed timing. Event-day and full-event timing is fixed for each profile.
 
 ## How the simulation works
 
@@ -351,6 +421,14 @@ invalidate that worker's snapshot. Manual refreshes bypass sharing. Count
 dashboard records with `rebuild_ms` to measure builds and compare
 `sql_count` on judge reads with `active_view_ms` to measure active reads.
 
+Idle judge status polls share a separate two-second availability snapshot
+per worker, event, building and review target. Event writes invalidate it.
+Judge history stays private to each request. Assignments and submissions
+always use fresh data. In `judge_view` timings, sum `availability_cache_reads`
+and subtract `availability_cache_rebuilds` (missing values count as zero)
+to count hits. Compare `availability_rebuild_ms`, `sql_count` and request
+latency alongside the hit rate.
+
 The dashboard and log refresh every five seconds. Individual views refresh
 every four seconds. At most two organizer password checks run concurrently
 to limit local memory use during sign-in.
@@ -382,8 +460,7 @@ can precede shutdown, so use the workflow report for exact counts.
 The runner checks dashboard totals after Locust drains in-flight requests.
 An unfinished batch at a timed cutoff is valid. Each submitted batch must
 account for five reviews and six points. A full event can fit 264 whole
-batches, leaving four of the 1,324 review slots unused. The runner does
-not assume that a timed workload will exhaust the event.
+batches, leaving four of the 1,324 review slots unused. Only `full-event` requires all 264 batches to be submitted.
 
 ## Smoke test checks
 
@@ -417,4 +494,4 @@ failure. After a forced kill, check `docker compose ls` for the matching
 reset is required.
 
 Run all offline checks with `performance/.venv/bin/python -m unittest discover -s performance`.
-Using `python3` without Locust skips the three simulated judge tests.
+Using `python3` without Locust skips the simulated judge tests.

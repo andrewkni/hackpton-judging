@@ -7,6 +7,7 @@ and result files. Local checks use one FastAPI worker and PostgreSQL 17.
 The native selector is the default. Locust runs on the same machine. The frontend target includes the Next.js proxy. Browser rendering and hosted
 network latency are outside the local measurements.
 
+- [Building queues on the local backend](#building-queues-on-the-local-backend)
 - [Render Free expected load](#render-free-expected-load)
 - [Adaptive polling opening check](#adaptive-polling-opening-check)
 - [Simultaneous sign-in and assignment](#simultaneous-sign-in-and-assignment)
@@ -16,6 +17,125 @@ network latency are outside the local measurements.
 - [Dashboard polling comparison](#dashboard-polling-comparison)
 - [Python versus C++ under load](#python-versus-c-under-load)
 - [Batch selection in isolation](#python-versus-c-batch-selection)
+
+## Building queues on the local backend
+
+We removed the experimental queue and kept shared availability polling.
+The queue added database work with no meaningful reduction in wait times.
+
+Three accelerated runs used 90 judges and 15 organizers. All 90 judges
+submitted in each run. Each verified 264 batches, 1,320 reviews and 1,584
+points with zero HTTP failures.
+
+| Metric | Cache only | Initial queue | Revised queue with disconnect |
+| --- | ---: | ---: | ---: |
+| Run | `20270101-004338-0e2dc884` | `20270101-010259-76214367` | `20270101-010855-990773a4` |
+| All HTTP requests | 5,601 | 5,438 | 5,566 |
+| Overall HTTP p95 | 50 ms | 38 ms | 46 ms |
+| Batch requests | 412 | 354 | 354 |
+| Batch request p95 | 34 ms | 33 ms | 42 ms |
+| Judge status reads | 604 | 90 | 90 |
+| Queue heartbeats | 0 | 469 | 559 |
+| Heartbeat p95 | — | 36 ms | 40 ms |
+| Batches assigned by heartbeat | 0 | 45 | 42 |
+| Completed wait p95 | 20.10 s | 20.09 s | 20.07 s |
+| SQL statements across status, batch and heartbeat | 4,613 | 6,681 | 6,313 |
+
+The revised run suspended one waiting client for 70 seconds. It finished
+with zero active batches and zero waiting judges. Matching skipped ineligible
+judges twice. A batch can still be reserved during the first 60 seconds
+offline. Separate backend tests verify expiry, rejoining at the back and
+retaining priority when a judge cannot take the available projects.
+
+At five projects per batch, 264 batches leave four reviews short of the
+1,324 target. In the revised run tables 316 and 326 had three reviews each
+and table 331 had two. The remaining 328 tables had four each.
+
+The queue reduced direct batch requests while adding SQL work to maintain
+priority. Client-observed waits include polling delay and barely changed.
+These single local runs used different revisions and disconnect conditions.
+Measure late-event CPU and submit latency on Render before drawing a
+capacity conclusion.
+
+## Shared judge availability on the local backend
+
+Two accelerated full-event rehearsals used 90 judges, 15 organizers, seed 42,
+one API worker and adaptive polling. Both verified 264 submissions, 1,320
+reviews and 1,584 points with zero HTTP failures.
+
+| Metric | Before | With cache |
+| --- | ---: | ---: |
+| Run | `20261231-224544-6c1ce58a` | `20270101-004338-0e2dc884` |
+| Judge status requests | 569 | 604 |
+| Judge status HTTP p95 | 34 ms | 24 ms |
+| Mean SQL statements per status | 3.07 | 3.20 |
+| Mean SQL time per status | 7.60 ms | 5.46 ms |
+| Final 30 seconds, summary queries / status requests | 245 / 245 | 30 / 257 |
+
+The cache served 331 of 604 checks, including 227 of 257 in the last
+30 seconds of the validated window. Separating judge history can add a query
+on a miss. Overall SQL time per status fell even as the statement count rose.
+These are single local runs. Verify the effect on Render with
+`caffeinate -i python3 performance/run.py expected --target render --state late`
+after deploying the backend.
+
+## Full event on Render Free with manual recovery
+
+Run `20261231-225033-ec523aeb` lasted about 99 minutes. Of 47,746 simulated
+requests, three dashboard reads timed out and one judge status connection
+reset. Each failure stopped a simulated user. All 1,316 simulated visit saves
+and 263 simulated ranking submissions returned successfully. An organizer
+reported submitting the remaining batch manually. The runner observed all
+90 judges in `insufficient_teams` with no active batches or pending reviews.
+The run reached the finish condition, but HTTP failures prevented automated
+reconciliation. The final score and review totals remain unverified.
+
+| Operation | Median | p95 |
+| --- | ---: | ---: |
+| Judge status | 790 ms | 3,100 ms |
+| Acquire batch | 790 ms | 5,500 ms |
+| Save visit | 380 ms | 2,200 ms |
+| Submit ranking | 490 ms | 3,200 ms |
+| Organizer portal read | 400 ms | 3,600 ms |
+| Dashboard | 580 ms | 6,900 ms |
+
+Across all endpoints, mean latency rose from 0.48 seconds in minutes 37–42
+to 2.87 seconds in minutes 94–99, computed from differences in cumulative
+request time and count. Request mix varied. Locust did not measure the
+organizer's manual edits. These results alone cannot identify a CPU bottleneck.
+
+## Event-day rehearsal on Render Free
+
+Run `20261231-215406-27213f9b` on December 31, 2026 used the
+[event-day workload](../performance/README.md#event-day-rehearsal) with
+adaptive polling, 331 projects and 15 organizer clients sharing one session.
+All 90 judges signed in over 590 seconds, completed practice and reached live
+judging. During 30 minutes of live judging, the runner verified 90 rankings
+(450 submitted reviews and 540 points), 129 pending reviews and 90 active
+batches. All 22,074 requests succeeded. Validation and cleanup passed.
+
+| Client operation | Median | p95 | Provisional p95 target |
+| --- | ---: | ---: | ---: |
+| Judge login | 200 ms | 1,400 ms | — |
+| Practice status | 190 ms | 1,700 ms | — |
+| Judge status | 190 ms | 940 ms | <250 ms |
+| Acquire batch | 530 ms | 5,100 ms | <1,000 ms |
+| Save visit | 180 ms | 970 ms | <300 ms |
+| Submit ranking | 390 ms | 1,300 ms | <500 ms |
+| Dashboard | 340 ms | 1,600 ms | <500 ms |
+
+72 judges requested a batch in the first live minute. Across all 247 assignment
+requests, 180 returned work and 67 returned a waiting state. The 50 completed
+waiting periods had a median of 173 seconds and p95 of 472 seconds. These
+measure time until work became available, separately from HTTP latency.
+No judge was waiting at the end.
+
+Dashboard responses accounted for 433 of 529 MB of client response bodies
+(82%). Check Render billing separately. The supplied API excerpt covers only
+the last 29 seconds including cleanup, with 181 successful timing records.
+It cannot explain the opening delays or establish sustained CPU usage.
+This rehearsal verified correctness for one fresh event. The measured p95s
+exceeded the targets above, and mid-event and late-event capacity remain open.
 
 ## Render Free expected load
 

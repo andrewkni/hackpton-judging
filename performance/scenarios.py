@@ -13,7 +13,40 @@ class Scenario:
         return self.judges + self.organizers
 
 
+@dataclass(frozen=True)
+class DayTiming:
+    arrivals: int
+    start_live: int
+    first_wave: int
+    practice_seconds: tuple[int, int]
+    judging: int
+
+    @property
+    def seconds(self):
+        return self.start_live + self.judging
+
+
+DAY = DayTiming(600, 720, 60, (30, 60), 1800)
+FAST_DAY = DayTiming(20, 35, 6, (1, 3), 90)
+
+
+DAY_RUNS = ("event-day", "full-event")
+FULL_LIMIT = DAY.start_live + 120 * 60
+FAST_FULL_LIMIT = FAST_DAY.start_live + 300
+MAX_BATCHES = 331 * 4 // 5
+
+
+def finished(dashboard):
+    judges = dashboard["judges"]
+    return len(judges) == 90 and all(
+        not j["batch"] and j["status"] in ("insufficient_teams", "building_complete", "workload_limit")
+        for j in judges
+    ) and not any(t["pending"] for t in dashboard["teams"])
+
+
 SCENARIOS = {
+    "full-event": Scenario(90, 15, FULL_LIMIT),
+    "event-day": Scenario(90, 15, DAY.seconds),
     "smoke": Scenario(4, 1, 120),
     "light": Scenario(21, 4, 600),
     "moderate": Scenario(43, 7, 600),
